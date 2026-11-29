@@ -1,0 +1,22 @@
+# Sistema operativo
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Editores y temporales
+.vscode/
+.idea/
+*.swp
+*.swo
+*.log
+
+# Variables de entorno locales
+.env
+.env.*
+
+# Exportaciones y respaldos personales
+*.csv
+respaldo_*.json
+
+# Placeholder temporal
+icons/.keep
