@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f5f7">
+  <meta name="description" content="Control de abonos, gastos de materiales por detalle y escaneo de boletas con IA.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>Control de Materiales</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="apple-touch-icon" href="./icons/icon.svg">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Barra superior -->
+    <header class="topbar">
+      <div class="topbar-brand">
+        <span class="topbar-title">Control de Materiales</span>
+        <select id="projectSelect" class="project-select" aria-label="Seleccionar proyecto u obra"></select>
+      </div>
+      <button id="btnNewProjectTop" class="icon-btn" type="button" title="Nuevo proyecto" aria-label="Nuevo proyecto">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 5v14M5 12h14"/>
+        </svg>
+      </button>
+    </header>
+
+    <main class="main-content">
+      <!-- TAB: RESUMEN -->
+      <section id="tab-resumen" class="tab-panel active" aria-label="Resumen">
+        <div class="card balance-card">
+          <div class="balance-label">Balance disponible</div>
+          <div id="summaryBalance" class="balance-value">$0</div>
+          <div class="balance-metrics">
+            <div class="metric-box">
+              <div class="metric-title">Total Abonos</div>
+              <div id="summaryAbonos" class="metric-amount">$0</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-title">Total Gastos</div>
+              <div id="summaryGastos" class="metric-amount">$0</div>
+            </div>
+          </div>
+          <div class="progress-wrap">
+            <div id="summaryProgressFill" class="progress-fill" style="width: 0%;"></div>
+          </div>
+          <div class="progress-caption">
+            <span id="summaryPercentText">0% del presupuesto gastado</span>
+            <span id="summaryCountsText">0 abonos · 0 gastos</span>
+          </div>
+        </div>
+
+        <div class="quick-actions">
+          <button id="quickAddAbono" class="action-tile" type="button">
+            <span class="action-icon">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"/>
+                <path d="M12 8v8M8.5 12.5 12 16l3.5-3.5"/>
+              </svg>
+            </span>
+            <span>Abono</span>
+          </button>
+          <button id="quickAddGasto" class="action-tile" type="button">
+            <span class="action-icon">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="4" y="4" width="16" height="16" rx="3"/>
+                <path d="M12 8v8M8 12h8"/>
+              </svg>
+            </span>
+            <span>Gasto Manual</span>
+          </button>
+          <button id="quickScanBoleta" class="action-tile primary-tile" type="button">
+            <span class="action-icon">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M4 16v2a2 2 0 0 0 2 2h2M16 20h2a2 2 0 0 0 2-2v-2"/>
+                <path d="M7 12h10"/>
+              </svg>
+            </span>
+            <span>Escanear Boleta</span>
+          </button>
+        </div>
+
+        <div class="section-header">
+          <h2 class="section-title">Últimos movimientos</h2>
+        </div>
+        <div id="recentMovementsList" class="list-stack"></div>
+      </section>
+
+      <!-- TAB: GASTOS -->
+      <section id="tab-gastos" class="tab-panel" aria-label="Gastos de materiales">
+        <div class="section-header">
+          <h2 class="section-title">Gastos de materiales</h2>
+          <div style="display:flex; gap:8px;">
+            <button id="btnAddGastoTab" class="btn btn-secondary btn-sm" type="button">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              Manual
+            </button>
+            <button id="btnScanBoletaTab" class="btn btn-primary btn-sm" type="button">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 7h3l2-2h6l2 2h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/>
+                <circle cx="12" cy="13" r="3.5"/>
+              </svg>
+              Boleta
+            </button>
+          </div>
+        </div>
+
+        <div class="filter-bar">
+          <input id="gastosSearchInput" class="input" type="search" placeholder="Buscar material o comercio..." aria-label="Buscar material o comercio">
+          <select id="gastosMonthFilter" class="select" aria-label="Filtrar por mes">
+            <option value="all">Todos</option>
+          </select>
+        </div>
+
+        <div id="gastosFilterSummary" class="field-hint tabular"></div>
+        <div id="gastosList" class="list-stack"></div>
+      </section>
+
+      <!-- TAB: ABONOS -->
+      <section id="tab-abonos" class="tab-panel" aria-label="Abonos recibidos">
+        <div class="section-header">
+          <h2 class="section-title">Abonos / Ingresos</h2>
+          <button id="btnAddAbonoTab" class="btn btn-primary btn-sm" type="button">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            Nuevo Abono
+          </button>
+        </div>
+        <div id="abonosList" class="list-stack"></div>
+      </section>
+
+      <!-- TAB: AJUSTES -->
+      <section id="tab-ajustes" class="tab-panel" aria-label="Ajustes">
+        <div class="card settings-group">
+          <h2 class="section-title">Escaneo de Boletas con IA (Gemini)</h2>
+          <p class="field-hint" style="margin:0;">
+            Necesitas una API Key gratuita de Google AI Studio. Se guarda únicamente en este dispositivo.
+            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Obtener API Key aquí</a>.
+          </p>
+          <div class="field">
+            <label for="apiKeyInput">Gemini API Key</label>
+            <div style="display:flex; gap:8px;">
+              <input id="apiKeyInput" class="input" type="password" placeholder="AIza..." autocomplete="off">
+              <button id="btnToggleApiKey" class="btn btn-secondary btn-sm" type="button" aria-label="Mostrar u ocultar clave">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/>
+                  <circle cx="12" cy="12" r="2.5"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button id="btnSaveApiKey" class="btn btn-primary btn-sm" type="button">Guardar clave</button>
+            <button id="btnTestApiKey" class="btn btn-secondary btn-sm" type="button">Probar conexión</button>
+          </div>
+          <div id="apiKeyStatus" class="alert hidden"></div>
+        </div>
+
+        <div class="card settings-group">
+          <h2 class="section-title">Moneda y Formato</h2>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="currencySelect">Moneda</label>
+              <select id="currencySelect" class="select"></select>
+            </div>
+            <div class="field">
+              <label for="decimalsSelect">Decimales</label>
+              <select id="decimalsSelect" class="select">
+                <option value="0">Sin decimales (0)</option>
+                <option value="2">Con decimales (2)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="card settings-group">
+          <div class="section-header">
+            <h2 class="section-title">Proyectos / Obras</h2>
+            <button id="btnCreateProjectSettings" class="btn btn-soft btn-sm" type="button">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              Crear
+            </button>
+          </div>
+          <div id="projectsSettingsList" class="list-stack"></div>
+        </div>
+
+        <div class="card settings-group">
+          <h2 class="section-title">Exportar y Respaldo</h2>
+          <p class="field-hint" style="margin:0;">
+            Los datos se guardan en el almacenamiento local de tu navegador. Haz respaldos periódicos si cambias de equipo.
+          </p>
+          <button id="btnExportCSV" class="btn btn-soft btn-block" type="button">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/>
+              <path d="M14 3v5h5M8 13h8M8 17h8M11 10v9"/>
+            </svg>
+            Exportar proyecto a Excel (.csv)
+          </button>
+          <button id="btnExportJSON" class="btn btn-secondary btn-block" type="button">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3v12m0 0-4-4m4 4 4-4"/>
+              <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+            </svg>
+            Descargar respaldo completo (.json)
+          </button>
+          <button id="btnImportJSON" class="btn btn-secondary btn-block" type="button">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 15V3m0 0-4 4m4-4 4 4"/>
+              <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+            </svg>
+            Restaurar respaldo (.json)
+          </button>
+          <input id="importJsonFile" class="hidden-file" type="file" accept=".json,application/json">
+        </div>
+      </section>
+    </main>
+
+    <!-- Navegación inferior -->
+    <nav class="bottom-nav" aria-label="Navegación principal">
+      <button class="nav-btn active" data-tab="resumen" type="button">
+        <span class="nav-icon">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="3" width="8" height="8" rx="2"/>
+            <rect x="13" y="3" width="8" height="8" rx="2"/>
+            <rect x="3" y="13" width="8" height="8" rx="2"/>
+            <rect x="13" y="13" width="8" height="8" rx="2"/>
+          </svg>
+        </span>
+        <span>Resumen</span>
+      </button>
+      <button class="nav-btn" data-tab="gastos" type="button">
+        <span class="nav-icon">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 3h12a1 1 0 0 1 1 1v17l-3-2-2 2-2-2-2 2-2-2-3 2V4a1 1 0 0 1 1-1z"/>
+            <path d="M9 8h6M9 12h6M9 16h4"/>
+          </svg>
+        </span>
+        <span>Gastos</span>
+      </button>
+      <button class="nav-btn" data-tab="abonos" type="button">
+        <span class="nav-icon">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="6" width="18" height="13" rx="2.5"/>
+            <path d="M3 10h18M16 14h2"/>
+          </svg>
+        </span>
+        <span>Abonos</span>
+      </button>
+      <button class="nav-btn" data-tab="ajustes" type="button">
+        <span class="nav-icon">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 7h16M4 17h16"/>
+            <circle cx="9" cy="7" r="2.2" fill="var(--surface)"/>
+            <circle cx="15" cy="17" r="2.2" fill="var(--surface)"/>
+          </svg>
+        </span>
+        <span>Ajustes</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- MODAL: ABONO -->
+  <div id="modalAbono" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalAbonoTitle">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="modalAbonoTitle" class="modal-title">Nuevo Abono</h3>
+        <button class="close-btn" data-close-modal="modalAbono" type="button" aria-label="Cerrar">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="formAbono" class="form-grid">
+        <input id="abonoId" type="hidden">
+        <input id="abonoMetodo" type="hidden" value="efectivo">
+        <input id="abonoComprobanteId" type="hidden">
+
+        <div class="field">
+          <label>Forma de abono *</label>
+          <div id="abonoMethodControl" class="segmented-control" role="group" aria-label="Forma de abono">
+            <button id="btnAbonoEfectivo" class="segmented-btn active" data-abono-method="efectivo" type="button">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="2" y="6" width="20" height="12" rx="2"/>
+                <circle cx="12" cy="12" r="2.5"/>
+              </svg>
+              Efectivo
+            </button>
+            <button id="btnAbonoTransferencia" class="segmented-btn" data-abono-method="transferencia" type="button">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M17 3v4h4M3 10a9 9 0 0 1 15-6.7L21 7"/>
+                <path d="M7 21v-4H3M21 14a9 9 0 0 1-15 6.7L3 17"/>
+              </svg>
+              Transferencia
+            </button>
+          </div>
+        </div>
+
+        <div id="abonoTransferSection" class="form-grid hidden">
+          <div id="abonoNoKeyWarning" class="alert alert-warning hidden">
+            Para leer el comprobante automáticamente necesitas configurar tu API Key de Gemini.
+            <button id="btnGoToSettingsFromAbono" class="btn btn-secondary btn-sm" type="button" style="margin-top:8px;">Ir a Ajustes</button>
+          </div>
+
+          <div id="abonoCaptureBox" class="transfer-box">
+            <div class="field-hint" style="text-align:center;">
+              Sube o fotografía el comprobante de transferencia para completar el monto automáticamente.
+            </div>
+            <div class="scan-buttons">
+              <label class="btn btn-primary btn-sm" for="abonoCameraInput">
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 7h3l2-2h6l2 2h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/>
+                  <circle cx="12" cy="13" r="3.5"/>
+                </svg>
+                Tomar Foto
+              </label>
+              <label class="btn btn-secondary btn-sm" for="abonoGalleryInput">
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="16" rx="2"/>
+                  <circle cx="8.5" cy="9.5" r="1.5"/>
+                  <path d="m21 15-5-5-6 6-2-2-5 5"/>
+                </svg>
+                Subir Imagen
+              </label>
+            </div>
+            <input id="abonoCameraInput" class="hidden-file" type="file" accept="image/*" capture="environment">
+            <input id="abonoGalleryInput" class="hidden-file" type="file" accept="image/*">
+          </div>
+
+          <div id="abonoScanLoading" class="scan-loading hidden" style="padding:16px 10px;">
+            <div class="spinner"></div>
+            <div>
+              <strong>Leyendo comprobante con Gemini...</strong>
+              <p class="field-hint" style="margin:3px 0 0;">Extrayendo monto transferido y fecha.</p>
+            </div>
+          </div>
+
+          <div id="abonoScanError" class="alert alert-danger hidden"></div>
+
+          <div id="abonoTransferPreview" class="receipt-preview hidden">
+            <img id="abonoPreviewImg" class="receipt-thumb" alt="Comprobante de transferencia">
+            <div style="flex:1; min-width:0;">
+              <strong id="abonoDetectedInfo">Comprobante cargado</strong>
+              <div class="field-hint">Toca la imagen para ampliarla o verifica los datos abajo.</div>
+              <button id="btnAbonoChangeImg" class="btn btn-secondary btn-sm" type="button" style="margin-top:6px;">Cambiar imagen</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="field">
+            <label for="abonoMonto">Monto recibido *</label>
+            <input id="abonoMonto" class="input tabular" type="text" inputmode="decimal" required placeholder="Ej: 150.000">
+          </div>
+          <div class="field">
+            <label for="abonoFecha">Fecha *</label>
+            <input id="abonoFecha" class="input" type="date" required>
+          </div>
+        </div>
+        <div class="field">
+          <label for="abonoDescripcion">Descripción / Referencia</label>
+          <input id="abonoDescripcion" class="input" type="text" placeholder="Ej: Transferencia cliente, Anticipo 1">
+        </div>
+        <button class="btn btn-primary btn-block" type="submit">Guardar Abono</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: GASTO MANUAL -->
+  <div id="modalGasto" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalGastoTitle">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="modalGastoTitle" class="modal-title">Nuevo Gasto de Material</h3>
+        <button class="close-btn" data-close-modal="modalGasto" type="button" aria-label="Cerrar">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="formGasto" class="form-grid">
+        <input id="gastoId" type="hidden">
+        <input id="gastoBoletaId" type="hidden">
+        <div class="field">
+          <label for="gastoNombre">Nombre del material *</label>
+          <input id="gastoNombre" class="input" type="text" list="materialSuggestions" required placeholder="Ej: Cemento Portland 25 kg">
+          <datalist id="materialSuggestions"></datalist>
+        </div>
+        <div class="form-row-2">
+          <div class="field">
+            <label for="gastoCantidad">Cantidad *</label>
+            <input id="gastoCantidad" class="input tabular" type="text" inputmode="decimal" value="1" required placeholder="Ej: 1 o 1,5">
+          </div>
+          <div class="field">
+            <label for="gastoUnidad">Unidad de medida *</label>
+            <select id="gastoUnidad" class="select"></select>
+          </div>
+        </div>
+        <div id="gastoCustomUnitWrap" class="field hidden">
+          <label for="gastoCustomUnit">Especificar otra unidad *</label>
+          <input id="gastoCustomUnit" class="input" type="text" placeholder="Ej: tonelada, par, juego">
+        </div>
+        <div class="form-row-2">
+          <div class="field">
+            <label for="gastoUnitario">Valor unitario *</label>
+            <input id="gastoUnitario" class="input tabular" type="text" inputmode="decimal" required placeholder="Ej: 2.000">
+          </div>
+          <div class="field">
+            <label for="gastoTotal">Total *</label>
+            <input id="gastoTotal" class="input tabular" type="text" inputmode="decimal" required placeholder="Ej: 2.000">
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="field">
+            <label for="gastoFecha">Fecha de compra *</label>
+            <input id="gastoFecha" class="input" type="date" required>
+          </div>
+          <div class="field">
+            <label for="gastoComercio">Comercio / Nota</label>
+            <input id="gastoComercio" class="input" type="text" placeholder="Ej: Ferretería Central">
+          </div>
+        </div>
+        <button class="btn btn-primary btn-block" type="submit">Guardar Gasto</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ESCANEAR BOLETA -->
+  <div id="modalScan" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalScanTitle">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="modalScanTitle" class="modal-title">Escanear Boleta con Cámara</h3>
+        <button class="close-btn" data-close-modal="modalScan" type="button" aria-label="Cerrar">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div id="scanNoKeyWarning" class="alert alert-warning hidden">
+        Aún no has configurado tu API Key de Gemini.
+        <button id="btnGoToSettingsFromScan" class="btn btn-secondary btn-sm" type="button" style="margin-top:8px;">Ir a Ajustes</button>
+      </div>
+
+      <div id="scanCaptureStep" class="scan-capture-box">
+        <div class="scan-hero-icon">
+          <svg class="icon icon-xl" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M4 16v2a2 2 0 0 0 2 2h2M16 20h2a2 2 0 0 0 2-2v-2"/>
+            <path d="M7 12h10"/>
+          </svg>
+        </div>
+        <div>
+          <strong>Fotografía o sube tu boleta</strong>
+          <p class="field-hint" style="margin:4px 0 0;">
+            La IA leerá automáticamente la fecha, el comercio y cada material por detalle para que solo confirmes.
+          </p>
+        </div>
+        <div class="scan-buttons">
+          <label class="btn btn-primary" for="scanCameraInput">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 7h3l2-2h6l2 2h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/>
+              <circle cx="12" cy="13" r="3.5"/>
+            </svg>
+            Tomar Foto
+          </label>
+          <label class="btn btn-secondary" for="scanGalleryInput">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2"/>
+              <circle cx="8.5" cy="9.5" r="1.5"/>
+              <path d="m21 15-5-5-6 6-2-2-5 5"/>
+            </svg>
+            Galería
+          </label>
+        </div>
+        <input id="scanCameraInput" class="hidden-file" type="file" accept="image/*" capture="environment">
+        <input id="scanGalleryInput" class="hidden-file" type="file" accept="image/*">
+      </div>
+
+      <div id="scanLoadingStep" class="scan-loading hidden">
+        <div class="spinner"></div>
+        <div>
+          <strong>Analizando boleta con Gemini...</strong>
+          <p class="field-hint" style="margin:4px 0 0;">Extrayendo materiales, unidades y precios.</p>
+        </div>
+      </div>
+
+      <div id="scanErrorAlert" class="alert alert-danger hidden"></div>
+
+      <div id="scanReviewStep" class="form-grid hidden">
+        <div class="receipt-preview">
+          <img id="scanPreviewImg" class="receipt-thumb" alt="Vista previa de boleta">
+          <div style="flex:1; min-width:0;">
+            <strong id="scanDetectedInfo">Detalle detectado</strong>
+            <div class="field-hint">Revisa o corrige cualquier dato antes de guardar.</div>
+            <button id="btnScanAnother" class="btn btn-secondary btn-sm" type="button" style="margin-top:6px;">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5"/>
+                <path d="M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5"/>
+              </svg>
+              Cambiar foto
+            </button>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="field">
+            <label for="scanFecha">Fecha de compra *</label>
+            <input id="scanFecha" class="input" type="date" required>
+          </div>
+          <div class="field">
+            <label for="scanComercio">Comercio / Boleta</label>
+            <input id="scanComercio" class="input" type="text" placeholder="Ej: Sodimac #1234">
+          </div>
+        </div>
+
+        <div class="section-header">
+          <span style="font-weight:600; font-size:0.94rem;">Materiales detectados</span>
+          <button id="btnScanAddItem" class="btn btn-soft btn-sm" type="button">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            Agregar ítem
+          </button>
+        </div>
+
+        <div id="scanItemsContainer" class="scan-items-list"></div>
+
+        <div class="scan-total-bar">
+          <span>Total boleta a registrar</span>
+          <span id="scanGrandTotal">$0</span>
+        </div>
+
+        <button id="btnScanSaveAll" class="btn btn-primary btn-block" type="button">Guardar todos los gastos</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: VISOR DE BOLETA -->
+  <div id="modalReceiptViewer" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="receiptViewerTitle">
+    <div class="modal-sheet receipt-viewer-sheet">
+      <div class="modal-header">
+        <div style="min-width:0;">
+          <h3 id="receiptViewerTitle" class="modal-title">Boleta del material</h3>
+          <div id="receiptViewerSubtitle" class="field-hint"></div>
+        </div>
+        <button class="close-btn" data-close-modal="modalReceiptViewer" type="button" aria-label="Cerrar">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div id="receiptViewerImgWrap" class="receipt-viewer-stage">
+        <img id="receiptViewerImg" class="receipt-viewer-img" alt="Foto de la boleta">
+      </div>
+
+      <div id="receiptViewerEmpty" class="empty-state hidden">
+        No se encontró una copia de la foto en este dispositivo.<br>
+        Las boletas escaneadas a partir de ahora guardarán su foto automáticamente.
+      </div>
+
+      <div class="receipt-viewer-footer">
+        <button id="btnReceiptZoom" class="btn btn-secondary btn-sm" type="button">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="m21 21-4.3-4.3M11 8v6M8 11h6"/>
+          </svg>
+          Ampliar
+        </button>
+        <a id="btnReceiptDownload" class="btn btn-soft btn-sm" download="boleta.jpg" href="#">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3v12m0 0-4-4m4 4 4-4"/>
+            <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+          </svg>
+          Descargar foto
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

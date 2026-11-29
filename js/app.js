@@ -1,0 +1,1336 @@
+import {
+  CURRENCY_PRESETS,
+  COMMON_UNITS,
+  generateId,
+  getTodayISO,
+  toFiniteNumber,
+  roundNumber,
+  parseLocalizedNumber,
+  formatNumberEsCL,
+  loadState,
+  getActiveProject,
+  getProjectSummary,
+  formatMoney,
+  setActiveProject,
+  createProject,
+  renameProject,
+  deleteProject,
+  upsertAbono,
+  deleteAbono,
+  upsertGasto,
+  addMultipleGastos,
+  deleteGasto,
+  getMaterialSuggestions,
+  updateSettings,
+  exportProjectToCSV,
+  exportBackupJSON,
+  importBackupJSON
+} from './storage.js';
+import {
+  compressImageToBase64,
+  analyzeReceiptWithGemini,
+  analyzeTransferReceiptWithGemini,
+  testGeminiApiKey
+} from './gemini.js';
+import {
+  saveReceiptImage,
+  getReceiptImage,
+  cleanupOrphanReceipts
+} from './receiptStore.js';
+
+let state = loadState();
+let currentTab = 'resumen';
+let scanDraftItems = [];
+let currentScanPreviewUrl = '';
+let currentAbonoPreviewUrl = '';
+let toastTimer = null;
+
+const ICONS = {
+  calendar: '<svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>',
+  store: '<svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v3"/><path d="M3 9h18l-1.5 4h-15z"/><path d="M5 13v7h14v-7"/></svg>',
+  close: '<svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  image: '<svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-5-5-6 6-2-2-5 5"/></svg>'
+};
+
+// --- DOM References ---
+const el = {
+  projectSelect: document.getElementById('projectSelect'),
+  btnNewProjectTop: document.getElementById('btnNewProjectTop'),
+
+  // Resumen
+  summaryBalance: document.getElementById('summaryBalance'),
+  summaryAbonos: document.getElementById('summaryAbonos'),
+  summaryGastos: document.getElementById('summaryGastos'),
+  summaryProgressFill: document.getElementById('summaryProgressFill'),
+  summaryPercentText: document.getElementById('summaryPercentText'),
+  summaryCountsText: document.getElementById('summaryCountsText'),
+  recentMovementsList: document.getElementById('recentMovementsList'),
+  quickAddAbono: document.getElementById('quickAddAbono'),
+  quickAddGasto: document.getElementById('quickAddGasto'),
+  quickScanBoleta: document.getElementById('quickScanBoleta'),
+
+  // Gastos
+  btnAddGastoTab: document.getElementById('btnAddGastoTab'),
+  btnScanBoletaTab: document.getElementById('btnScanBoletaTab'),
+  gastosSearchInput: document.getElementById('gastosSearchInput'),
+  gastosMonthFilter: document.getElementById('gastosMonthFilter'),
+  gastosFilterSummary: document.getElementById('gastosFilterSummary'),
+  gastosList: document.getElementById('gastosList'),
+
+  // Abonos
+  btnAddAbonoTab: document.getElementById('btnAddAbonoTab'),
+  abonosList: document.getElementById('abonosList'),
+
+  // Ajustes
+  apiKeyInput: document.getElementById('apiKeyInput'),
+  btnToggleApiKey: document.getElementById('btnToggleApiKey'),
+  btnSaveApiKey: document.getElementById('btnSaveApiKey'),
+  btnTestApiKey: document.getElementById('btnTestApiKey'),
+  apiKeyStatus: document.getElementById('apiKeyStatus'),
+  currencySelect: document.getElementById('currencySelect'),
+  decimalsSelect: document.getElementById('decimalsSelect'),
+  btnCreateProjectSettings: document.getElementById('btnCreateProjectSettings'),
+  projectsSettingsList: document.getElementById('projectsSettingsList'),
+  btnExportCSV: document.getElementById('btnExportCSV'),
+  btnExportJSON: document.getElementById('btnExportJSON'),
+  btnImportJSON: document.getElementById('btnImportJSON'),
+  importJsonFile: document.getElementById('importJsonFile'),
+
+  // Modal Abono
+  modalAbono: document.getElementById('modalAbono'),
+  modalAbonoTitle: document.getElementById('modalAbonoTitle'),
+  formAbono: document.getElementById('formAbono'),
+  abonoId: document.getElementById('abonoId'),
+  abonoMetodo: document.getElementById('abonoMetodo'),
+  abonoComprobanteId: document.getElementById('abonoComprobanteId'),
+  btnAbonoEfectivo: document.getElementById('btnAbonoEfectivo'),
+  btnAbonoTransferencia: document.getElementById('btnAbonoTransferencia'),
+  abonoTransferSection: document.getElementById('abonoTransferSection'),
+  abonoNoKeyWarning: document.getElementById('abonoNoKeyWarning'),
+  btnGoToSettingsFromAbono: document.getElementById('btnGoToSettingsFromAbono'),
+  abonoCaptureBox: document.getElementById('abonoCaptureBox'),
+  abonoCameraInput: document.getElementById('abonoCameraInput'),
+  abonoGalleryInput: document.getElementById('abonoGalleryInput'),
+  abonoScanLoading: document.getElementById('abonoScanLoading'),
+  abonoScanError: document.getElementById('abonoScanError'),
+  abonoTransferPreview: document.getElementById('abonoTransferPreview'),
+  abonoPreviewImg: document.getElementById('abonoPreviewImg'),
+  abonoDetectedInfo: document.getElementById('abonoDetectedInfo'),
+  btnAbonoChangeImg: document.getElementById('btnAbonoChangeImg'),
+  abonoMonto: document.getElementById('abonoMonto'),
+  abonoFecha: document.getElementById('abonoFecha'),
+  abonoDescripcion: document.getElementById('abonoDescripcion'),
+
+  // Modal Gasto
+  modalGasto: document.getElementById('modalGasto'),
+  modalGastoTitle: document.getElementById('modalGastoTitle'),
+  formGasto: document.getElementById('formGasto'),
+  gastoId: document.getElementById('gastoId'),
+  gastoBoletaId: document.getElementById('gastoBoletaId'),
+  gastoNombre: document.getElementById('gastoNombre'),
+  materialSuggestions: document.getElementById('materialSuggestions'),
+  gastoCantidad: document.getElementById('gastoCantidad'),
+  gastoUnidad: document.getElementById('gastoUnidad'),
+  gastoCustomUnitWrap: document.getElementById('gastoCustomUnitWrap'),
+  gastoCustomUnit: document.getElementById('gastoCustomUnit'),
+  gastoUnitario: document.getElementById('gastoUnitario'),
+  gastoTotal: document.getElementById('gastoTotal'),
+  gastoFecha: document.getElementById('gastoFecha'),
+  gastoComercio: document.getElementById('gastoComercio'),
+
+  // Modal Scan
+  modalScan: document.getElementById('modalScan'),
+  scanNoKeyWarning: document.getElementById('scanNoKeyWarning'),
+  btnGoToSettingsFromScan: document.getElementById('btnGoToSettingsFromScan'),
+  scanCaptureStep: document.getElementById('scanCaptureStep'),
+  scanCameraInput: document.getElementById('scanCameraInput'),
+  scanGalleryInput: document.getElementById('scanGalleryInput'),
+  scanLoadingStep: document.getElementById('scanLoadingStep'),
+  scanErrorAlert: document.getElementById('scanErrorAlert'),
+  scanReviewStep: document.getElementById('scanReviewStep'),
+  scanPreviewImg: document.getElementById('scanPreviewImg'),
+  scanDetectedInfo: document.getElementById('scanDetectedInfo'),
+  btnScanAnother: document.getElementById('btnScanAnother'),
+  scanFecha: document.getElementById('scanFecha'),
+  scanComercio: document.getElementById('scanComercio'),
+  btnScanAddItem: document.getElementById('btnScanAddItem'),
+  scanItemsContainer: document.getElementById('scanItemsContainer'),
+  scanGrandTotal: document.getElementById('scanGrandTotal'),
+  btnScanSaveAll: document.getElementById('btnScanSaveAll'),
+
+  // Modal Visor Boleta
+  modalReceiptViewer: document.getElementById('modalReceiptViewer'),
+  receiptViewerTitle: document.getElementById('receiptViewerTitle'),
+  receiptViewerSubtitle: document.getElementById('receiptViewerSubtitle'),
+  receiptViewerImgWrap: document.getElementById('receiptViewerImgWrap'),
+  receiptViewerImg: document.getElementById('receiptViewerImg'),
+  receiptViewerEmpty: document.getElementById('receiptViewerEmpty'),
+  btnReceiptZoom: document.getElementById('btnReceiptZoom'),
+  btnReceiptDownload: document.getElementById('btnReceiptDownload'),
+
+  toast: document.getElementById('toast')
+};
+
+// --- Helpers ---
+function showToast(message) {
+  el.toast.textContent = message;
+  el.toast.classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    el.toast.classList.remove('show');
+  }, 2800);
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatDateDisplay(isoDate) {
+  if (!isoDate) return '';
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) return isoDate;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+function openModal(modalEl) {
+  modalEl.classList.add('open');
+}
+
+function closeModal(modalEl) {
+  modalEl.classList.remove('open');
+}
+
+function switchTab(tabName) {
+  currentTab = tabName;
+  document.querySelectorAll('.tab-panel').forEach((panel) => {
+    panel.classList.toggle('active', panel.id === `tab-${tabName}`);
+  });
+  document.querySelectorAll('.nav-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.tab === tabName);
+  });
+}
+
+function downloadFile(filename, content, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+// --- Renderers ---
+function renderAll() {
+  renderProjectSelector();
+  renderResumen();
+  renderGastos();
+  renderAbonos();
+  renderSettings();
+}
+
+function renderProjectSelector() {
+  el.projectSelect.innerHTML = '';
+  for (const proj of state.projects) {
+    const opt = document.createElement('option');
+    opt.value = proj.id;
+    opt.textContent = proj.name;
+    if (proj.id === state.activeProjectId) opt.selected = true;
+    el.projectSelect.appendChild(opt);
+  }
+}
+
+function renderResumen() {
+  const project = getActiveProject(state);
+  const summary = getProjectSummary(project);
+  const s = state.settings;
+
+  el.summaryBalance.textContent = formatMoney(summary.balance, s);
+  el.summaryBalance.classList.toggle('negative', summary.balance < 0);
+  el.summaryAbonos.textContent = formatMoney(summary.totalAbonos, s);
+  el.summaryGastos.textContent = formatMoney(summary.totalGastos, s);
+
+  const clampedPct = Math.min(100, Math.max(0, summary.porcentajeUsado));
+  el.summaryProgressFill.style.width = `${clampedPct.toFixed(1)}%`;
+  el.summaryProgressFill.classList.toggle('over', summary.balance < 0 || summary.porcentajeUsado > 100);
+
+  el.summaryPercentText.textContent = `${Math.round(summary.porcentajeUsado)}% de abonos gastados`;
+  el.summaryCountsText.textContent = `${project.abonos.length} abonos · ${project.gastos.length} gastos`;
+
+  const movements = [
+    ...project.abonos.map((a) => ({ kind: 'abono', date: a.fecha, createdAt: a.createdAt, data: a })),
+    ...project.gastos.map((g) => ({ kind: 'gasto', date: g.fecha, createdAt: g.createdAt, data: g }))
+  ].sort((x, y) => {
+    const d = y.date.localeCompare(x.date);
+    return d !== 0 ? d : String(y.createdAt).localeCompare(String(x.createdAt));
+  });
+
+  if (movements.length === 0) {
+    el.recentMovementsList.innerHTML = `
+      <div class="empty-state">
+        Aún no hay movimientos en <strong>${escapeHtml(project.name)}</strong>.<br>
+        Registra tu primer abono o escanea una boleta de materiales.
+      </div>
+    `;
+    return;
+  }
+
+  const recent = movements.slice(0, 12);
+  el.recentMovementsList.innerHTML = recent.map((m) => {
+    if (m.kind === 'abono') {
+      const a = m.data;
+      const isTransfer = a.metodo === 'transferencia';
+      const hasComprobante = Boolean(a.comprobanteId);
+      const badgeLabel = isTransfer
+        ? (hasComprobante ? `${ICONS.image} Transferencia` : 'Transferencia')
+        : 'Efectivo';
+      return `
+        <article class="item-card ${hasComprobante ? 'has-receipt' : ''}" ${hasComprobante ? `data-view-receipt="${escapeHtml(a.comprobanteId)}" data-abono-id="${escapeHtml(a.id)}" title="Toca para ver el comprobante"` : ''}>
+          <div class="item-top">
+            <div class="item-title">${escapeHtml(a.descripcion || 'Abono')}</div>
+            <div class="item-amount abono">+${formatMoney(a.monto, s)}</div>
+          </div>
+          <div class="item-meta">
+            <span class="badge ${hasComprobante ? 'badge-ai' : 'badge-abono'}">${badgeLabel}</span>
+            <span class="meta-inline">${ICONS.calendar} ${formatDateDisplay(a.fecha)}</span>
+          </div>
+        </article>
+      `;
+    }
+    const g = m.data;
+    const hasReceipt = Boolean(g.boletaId);
+    return `
+      <article class="item-card ${hasReceipt ? 'has-receipt' : ''}" ${hasReceipt ? `data-view-receipt="${escapeHtml(g.boletaId)}" data-gasto-id="${escapeHtml(g.id)}" title="Toca para ver la foto de la boleta"` : ''}>
+        <div class="item-top">
+          <div class="item-title">${escapeHtml(g.nombre)}</div>
+          <div class="item-amount gasto">-${formatMoney(g.total, s)}</div>
+        </div>
+        <div class="item-meta">
+          <span class="badge ${hasReceipt ? 'badge-ai' : 'badge-manual'}">${hasReceipt ? `${ICONS.image} Boleta` : 'Manual'}</span>
+          <span>${g.cantidad} ${escapeHtml(g.unidad)} × ${formatMoney(g.valorUnitario, s)}</span>
+          <span class="meta-inline">${ICONS.calendar} ${formatDateDisplay(g.fecha)}</span>
+          ${g.comercio ? `<span class="meta-inline">${ICONS.store} ${escapeHtml(g.comercio)}</span>` : ''}
+        </div>
+      </article>
+    `;
+  }).join('');
+}
+
+function populateMonthFilter(gastos) {
+  const previous = el.gastosMonthFilter.value || 'all';
+  const months = Array.from(new Set(gastos.map((g) => (g.fecha || '').slice(0, 7)).filter((m) => /^\d{4}-\d{2}$/.test(m))))
+    .sort((a, b) => b.localeCompare(a));
+
+  el.gastosMonthFilter.innerHTML = '<option value="all">Todos los meses</option>';
+  for (const ym of months) {
+    const [y, m] = ym.split('-');
+    const opt = document.createElement('option');
+    opt.value = ym;
+    opt.textContent = `${m}/${y}`;
+    if (ym === previous) opt.selected = true;
+    el.gastosMonthFilter.appendChild(opt);
+  }
+}
+
+function renderGastos() {
+  const project = getActiveProject(state);
+  const s = state.settings;
+  populateMonthFilter(project.gastos);
+
+  const query = (el.gastosSearchInput.value || '').trim().toLowerCase();
+  const monthFilter = el.gastosMonthFilter.value || 'all';
+
+  const filtered = [...project.gastos]
+    .filter((g) => {
+      if (monthFilter !== 'all' && !(g.fecha || '').startsWith(monthFilter)) return false;
+      if (query) {
+        const text = `${g.nombre} ${g.comercio || ''} ${g.unidad}`.toLowerCase();
+        if (!text.includes(query)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      const d = b.fecha.localeCompare(a.fecha);
+      return d !== 0 ? d : String(b.createdAt).localeCompare(String(a.createdAt));
+    });
+
+  const filteredSum = filtered.reduce((acc, g) => acc + toFiniteNumber(g.total, 0), 0);
+  el.gastosFilterSummary.textContent = `${filtered.length} gasto(s) · Suma filtrada: ${formatMoney(filteredSum, s)}`;
+
+  if (filtered.length === 0) {
+    el.gastosList.innerHTML = `
+      <div class="empty-state">
+        No hay gastos registrados${query || monthFilter !== 'all' ? ' con ese filtro' : ''}.<br>
+        Usa <strong>+ Manual</strong> o <strong>Boleta</strong> para agregar materiales.
+      </div>
+    `;
+    return;
+  }
+
+  el.gastosList.innerHTML = filtered.map((g) => {
+    const hasReceipt = Boolean(g.boletaId);
+    return `
+    <article class="item-card ${hasReceipt ? 'has-receipt' : ''}" ${hasReceipt ? `data-view-receipt="${escapeHtml(g.boletaId)}" data-gasto-id="${escapeHtml(g.id)}" title="Toca para ver la foto de la boleta"` : ''}>
+      <div class="item-top">
+        <div class="item-title">${escapeHtml(g.nombre)}</div>
+        <div class="item-amount gasto">${formatMoney(g.total, s)}</div>
+      </div>
+      <div class="item-meta">
+        <span><strong>${g.cantidad}</strong> ${escapeHtml(g.unidad)}</span>
+        <span>· P. Unit: ${formatMoney(g.valorUnitario, s)}</span>
+        <span class="meta-inline">· ${ICONS.calendar} ${formatDateDisplay(g.fecha)}</span>
+      </div>
+      <div class="item-meta">
+        <span class="badge ${hasReceipt ? 'badge-ai' : 'badge-manual'}">${hasReceipt ? `${ICONS.image} Ver boleta` : 'Manual'}</span>
+        ${g.comercio ? `<span class="meta-inline">${ICONS.store} ${escapeHtml(g.comercio)}</span>` : ''}
+      </div>
+      <div class="item-actions">
+        <button class="btn btn-secondary btn-sm" data-edit-gasto="${escapeHtml(g.id)}" type="button">Editar</button>
+        <button class="btn btn-danger btn-sm" data-delete-gasto="${escapeHtml(g.id)}" type="button">Eliminar</button>
+      </div>
+    </article>
+  `;
+  }).join('');
+}
+
+function renderAbonos() {
+  const project = getActiveProject(state);
+  const s = state.settings;
+  const sorted = [...project.abonos].sort((a, b) => {
+    const d = b.fecha.localeCompare(a.fecha);
+    return d !== 0 ? d : String(b.createdAt).localeCompare(String(a.createdAt));
+  });
+
+  if (sorted.length === 0) {
+    el.abonosList.innerHTML = `
+      <div class="empty-state">
+        Aún no has registrado abonos en este proyecto.<br>
+        Presiona <strong>+ Nuevo Abono</strong> para ingresar dinero disponible.
+      </div>
+    `;
+    return;
+  }
+
+  el.abonosList.innerHTML = sorted.map((a) => {
+    const isTransfer = a.metodo === 'transferencia';
+    const hasComprobante = Boolean(a.comprobanteId);
+    const badgeLabel = isTransfer
+      ? (hasComprobante ? `${ICONS.image} Ver comprobante` : 'Transferencia')
+      : 'Efectivo';
+    return `
+    <article class="item-card ${hasComprobante ? 'has-receipt' : ''}" ${hasComprobante ? `data-view-receipt="${escapeHtml(a.comprobanteId)}" data-abono-id="${escapeHtml(a.id)}" title="Toca para ver el comprobante"` : ''}>
+      <div class="item-top">
+        <div class="item-title">${escapeHtml(a.descripcion || 'Abono')}</div>
+        <div class="item-amount abono">+${formatMoney(a.monto, s)}</div>
+      </div>
+      <div class="item-meta">
+        <span class="badge ${hasComprobante ? 'badge-ai' : 'badge-abono'}">${badgeLabel}</span>
+        <span class="meta-inline">${ICONS.calendar} ${formatDateDisplay(a.fecha)}</span>
+      </div>
+      <div class="item-actions">
+        <button class="btn btn-secondary btn-sm" data-edit-abono="${escapeHtml(a.id)}" type="button">Editar</button>
+        <button class="btn btn-danger btn-sm" data-delete-abono="${escapeHtml(a.id)}" type="button">Eliminar</button>
+      </div>
+    </article>
+  `;
+  }).join('');
+}
+
+function renderSettings() {
+  el.apiKeyInput.value = state.settings.geminiApiKey || '';
+
+  el.currencySelect.innerHTML = '';
+  for (const preset of Object.values(CURRENCY_PRESETS)) {
+    const opt = document.createElement('option');
+    opt.value = preset.code;
+    opt.textContent = preset.label;
+    if (preset.code === state.settings.currency) opt.selected = true;
+    el.currencySelect.appendChild(opt);
+  }
+  el.decimalsSelect.value = String(state.settings.decimals ?? 0);
+
+  el.projectsSettingsList.innerHTML = state.projects.map((p) => {
+    const isActive = p.id === state.activeProjectId;
+    const summary = getProjectSummary(p);
+    return `
+      <div class="project-row ${isActive ? 'active-proj' : ''}">
+        <div style="min-width:0; flex:1;">
+          <div style="font-weight:700;">${escapeHtml(p.name)} ${isActive ? '<span class="badge badge-ai">Activo</span>' : ''}</div>
+          <div class="field-hint">Balance: ${formatMoney(summary.balance, state.settings)} · ${p.gastos.length} gastos</div>
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button class="btn btn-secondary btn-sm" data-rename-project="${escapeHtml(p.id)}" type="button">Renombrar</button>
+          ${state.projects.length > 1 ? `<button class="btn btn-danger btn-sm" data-delete-project="${escapeHtml(p.id)}" type="button">Borrar</button>` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+// --- Modal Abono ---
+function resetAbonoTransferUI() {
+  el.abonoCaptureBox.classList.remove('hidden');
+  el.abonoScanLoading.classList.add('hidden');
+  el.abonoScanError.classList.add('hidden');
+  el.abonoScanError.textContent = '';
+  el.abonoTransferPreview.classList.add('hidden');
+  el.abonoCameraInput.value = '';
+  el.abonoGalleryInput.value = '';
+  currentAbonoPreviewUrl = '';
+}
+
+function setAbonoMethod(method) {
+  const isTransfer = method === 'transferencia';
+  el.abonoMetodo.value = isTransfer ? 'transferencia' : 'efectivo';
+  el.btnAbonoEfectivo.classList.toggle('active', !isTransfer);
+  el.btnAbonoTransferencia.classList.toggle('active', isTransfer);
+  el.abonoTransferSection.classList.toggle('hidden', !isTransfer);
+  const hasKey = Boolean((state.settings.geminiApiKey || '').trim());
+  el.abonoNoKeyWarning.classList.toggle('hidden', !isTransfer || hasKey);
+}
+
+async function handleTransferFileSelected(file) {
+  if (!file) return;
+  const apiKey = (state.settings.geminiApiKey || '').trim();
+  if (!apiKey) {
+    el.abonoNoKeyWarning.classList.remove('hidden');
+    el.abonoScanError.textContent = 'Configura tu API Key de Gemini en Ajustes para leer el comprobante automáticamente.';
+    el.abonoScanError.classList.remove('hidden');
+    return;
+  }
+
+  el.abonoCaptureBox.classList.add('hidden');
+  el.abonoTransferPreview.classList.add('hidden');
+  el.abonoScanError.classList.add('hidden');
+  el.abonoScanLoading.classList.remove('hidden');
+
+  try {
+    const { base64Data, mimeType, previewUrl } = await compressImageToBase64(file);
+    currentAbonoPreviewUrl = previewUrl;
+    const result = await analyzeTransferReceiptWithGemini(apiKey, base64Data, mimeType);
+
+    const dec = state.settings.decimals ?? 0;
+    el.abonoMonto.value = formatNumberEsCL(result.monto, dec, dec);
+    if (result.fecha) {
+      el.abonoFecha.value = result.fecha;
+    }
+
+    const descParts = [
+      result.banco ? `Transferencia ${result.banco}` : 'Transferencia',
+      result.remitente || '',
+      result.numeroOperacion ? `#${result.numeroOperacion}` : ''
+    ].filter(Boolean);
+    if (!el.abonoDescripcion.value.trim() || el.abonoDescripcion.value.trim().startsWith('Transferencia')) {
+      el.abonoDescripcion.value = descParts.join(' · ');
+    }
+
+    el.abonoPreviewImg.src = previewUrl;
+    el.abonoDetectedInfo.textContent = `Monto detectado: ${formatMoney(result.monto, state.settings)}`;
+    el.abonoScanLoading.classList.add('hidden');
+    el.abonoTransferPreview.classList.remove('hidden');
+    showToast('Comprobante leído correctamente');
+  } catch (err) {
+    el.abonoScanLoading.classList.add('hidden');
+    el.abonoCaptureBox.classList.remove('hidden');
+    el.abonoScanError.textContent = err.message || 'No se pudo leer el comprobante.';
+    el.abonoScanError.classList.remove('hidden');
+  }
+}
+
+async function openAbonoModal(abono = null) {
+  const dec = state.settings.decimals ?? 0;
+  resetAbonoTransferUI();
+  el.modalAbonoTitle.textContent = abono ? 'Editar Abono' : 'Nuevo Abono';
+  el.abonoId.value = abono ? abono.id : '';
+  el.abonoComprobanteId.value = abono ? (abono.comprobanteId || '') : '';
+  el.abonoMonto.value = abono ? formatNumberEsCL(abono.monto, dec, dec) : '';
+  el.abonoFecha.value = abono ? abono.fecha : getTodayISO();
+  el.abonoDescripcion.value = abono ? abono.descripcion : '';
+
+  const metodo = abono?.metodo === 'transferencia' ? 'transferencia' : 'efectivo';
+  setAbonoMethod(metodo);
+  openModal(el.modalAbono);
+
+  if (metodo === 'transferencia' && abono?.comprobanteId) {
+    try {
+      const record = await getReceiptImage(abono.comprobanteId);
+      if (record?.dataUrl) {
+        currentAbonoPreviewUrl = record.dataUrl;
+        el.abonoPreviewImg.src = record.dataUrl;
+        el.abonoDetectedInfo.textContent = 'Comprobante guardado';
+        el.abonoCaptureBox.classList.add('hidden');
+        el.abonoTransferPreview.classList.remove('hidden');
+      }
+    } catch (err) {
+      console.warn('No se pudo cargar vista previa del comprobante:', err);
+    }
+  }
+
+  if (metodo === 'efectivo') {
+    setTimeout(() => el.abonoMonto.focus(), 80);
+  }
+}
+
+// --- Modal Gasto Manual ---
+function populateUnitSelect(selectEl, selectedUnit = 'un') {
+  selectEl.innerHTML = '';
+  const allUnits = [...COMMON_UNITS];
+  let isCustom = false;
+  if (selectedUnit && !allUnits.includes(selectedUnit)) {
+    isCustom = true;
+  }
+  for (const u of allUnits) {
+    const opt = document.createElement('option');
+    opt.value = u;
+    opt.textContent = u;
+    if (!isCustom && u === selectedUnit) opt.selected = true;
+    selectEl.appendChild(opt);
+  }
+  const otherOpt = document.createElement('option');
+  otherOpt.value = '__otra__';
+  otherOpt.textContent = 'Otra unidad...';
+  if (isCustom) otherOpt.selected = true;
+  selectEl.appendChild(otherOpt);
+  return isCustom;
+}
+
+function toggleCustomUnitVisibility() {
+  const isCustom = el.gastoUnidad.value === '__otra__';
+  el.gastoCustomUnitWrap.classList.toggle('hidden', !isCustom);
+  el.gastoCustomUnit.required = isCustom;
+}
+
+function openGastoModal(gasto = null) {
+  const project = getActiveProject(state);
+  const suggestions = getMaterialSuggestions(project);
+  const dec = state.settings.decimals ?? 0;
+  el.materialSuggestions.innerHTML = suggestions.map((name) => `<option value="${escapeHtml(name)}">`).join('');
+
+  el.modalGastoTitle.textContent = gasto ? 'Editar Gasto' : 'Nuevo Gasto de Material';
+  el.gastoId.value = gasto ? gasto.id : '';
+  el.gastoBoletaId.value = gasto ? (gasto.boletaId || '') : '';
+  el.gastoNombre.value = gasto ? gasto.nombre : '';
+  el.gastoCantidad.value = gasto ? formatNumberEsCL(gasto.cantidad, 3) : '1';
+
+  const isCustom = populateUnitSelect(el.gastoUnidad, gasto ? gasto.unidad : 'un');
+  el.gastoCustomUnit.value = isCustom && gasto ? gasto.unidad : '';
+  toggleCustomUnitVisibility();
+
+  el.gastoUnitario.value = gasto ? formatNumberEsCL(gasto.valorUnitario, 2, dec) : '';
+  el.gastoTotal.value = gasto ? formatNumberEsCL(gasto.total, dec, dec) : '';
+  el.gastoFecha.value = gasto ? gasto.fecha : getTodayISO();
+  el.gastoComercio.value = gasto ? (gasto.comercio || '') : '';
+
+  openModal(el.modalGasto);
+  setTimeout(() => el.gastoNombre.focus(), 80);
+}
+
+function syncGastoTotalFromUnit() {
+  const qty = parseLocalizedNumber(el.gastoCantidad.value, { isMoney: false });
+  const unit = parseLocalizedNumber(el.gastoUnitario.value, { isMoney: true });
+  const dec = state.settings.decimals ?? 0;
+  if (Number.isFinite(unit) && Number.isFinite(qty) && qty > 0) {
+    el.gastoTotal.value = formatNumberEsCL(roundNumber(qty * unit, dec), dec, dec);
+  }
+}
+
+function syncGastoUnitFromTotal() {
+  const qty = parseLocalizedNumber(el.gastoCantidad.value, { isMoney: false });
+  const total = parseLocalizedNumber(el.gastoTotal.value, { isMoney: true });
+  const dec = state.settings.decimals ?? 0;
+  if (Number.isFinite(total) && Number.isFinite(qty) && qty > 0) {
+    el.gastoUnitario.value = formatNumberEsCL(roundNumber(total / qty, 2), 2, dec);
+  }
+}
+
+// --- Modal Escanear Boleta ---
+function resetScanModal() {
+  const hasKey = Boolean((state.settings.geminiApiKey || '').trim());
+  el.scanNoKeyWarning.classList.toggle('hidden', hasKey);
+  el.scanCaptureStep.classList.remove('hidden');
+  el.scanLoadingStep.classList.add('hidden');
+  el.scanErrorAlert.classList.add('hidden');
+  el.scanErrorAlert.textContent = '';
+  el.scanReviewStep.classList.add('hidden');
+  el.scanCameraInput.value = '';
+  el.scanGalleryInput.value = '';
+  scanDraftItems = [];
+  currentScanPreviewUrl = '';
+}
+
+function openScanModal() {
+  resetScanModal();
+  openModal(el.modalScan);
+}
+
+function setReceiptZoom(zoomed) {
+  el.receiptViewerImg.classList.toggle('zoomed', zoomed);
+  el.btnReceiptZoom.innerHTML = zoomed
+    ? `<svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3M8 11h6"/></svg> Ajustar`
+    : `<svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3M11 8v6M8 11h6"/></svg> Ampliar`;
+}
+
+async function openReceiptViewer(mediaId, recordData = null, directDataUrl = null) {
+  const isAbono = Boolean(recordData && !recordData.nombre);
+  el.receiptViewerTitle.textContent = recordData?.nombre
+    ? recordData.nombre
+    : (recordData?.descripcion || (isAbono ? 'Comprobante de transferencia' : 'Boleta del material'));
+  const metaParts = [];
+  if (recordData?.comercio) metaParts.push(recordData.comercio);
+  if (isAbono && recordData?.metodo === 'transferencia') metaParts.push('Transferencia');
+  if (recordData?.fecha) metaParts.push(formatDateDisplay(recordData.fecha));
+  el.receiptViewerSubtitle.textContent = metaParts.join(' · ') || 'Comprobante guardado';
+
+  setReceiptZoom(false);
+  el.receiptViewerImgWrap.classList.add('hidden');
+  el.receiptViewerEmpty.classList.add('hidden');
+  el.btnReceiptZoom.classList.add('hidden');
+  el.btnReceiptDownload.classList.add('hidden');
+
+  openModal(el.modalReceiptViewer);
+
+  let dataUrl = directDataUrl;
+  let recordMeta = null;
+  if (!dataUrl && mediaId) {
+    try {
+      const record = await getReceiptImage(mediaId);
+      dataUrl = record?.dataUrl || null;
+      recordMeta = record;
+    } catch (err) {
+      console.warn('No se pudo cargar la foto del comprobante:', err);
+    }
+  }
+
+  if (!dataUrl) {
+    el.receiptViewerEmpty.classList.remove('hidden');
+    return;
+  }
+
+  if (!el.receiptViewerSubtitle.textContent || el.receiptViewerSubtitle.textContent === 'Comprobante guardado') {
+    const fallbackParts = [];
+    if (recordMeta?.comercio) fallbackParts.push(recordMeta.comercio);
+    if (recordMeta?.fecha) fallbackParts.push(formatDateDisplay(recordMeta.fecha));
+    if (fallbackParts.length > 0) el.receiptViewerSubtitle.textContent = fallbackParts.join(' · ');
+  }
+
+  el.receiptViewerImg.src = dataUrl;
+  el.btnReceiptDownload.href = dataUrl;
+  const safeDate = recordData?.fecha || recordMeta?.fecha || getTodayISO();
+  el.btnReceiptDownload.download = isAbono ? `comprobante_${safeDate}.jpg` : `boleta_${safeDate}.jpg`;
+
+  el.receiptViewerImgWrap.classList.remove('hidden');
+  el.btnReceiptZoom.classList.remove('hidden');
+  el.btnReceiptDownload.classList.remove('hidden');
+}
+
+function scheduleOrphanReceiptsCleanup() {
+  const activeIds = new Set();
+  for (const proj of state.projects) {
+    for (const g of proj.gastos) {
+      if (g.boletaId) activeIds.add(g.boletaId);
+    }
+    for (const a of proj.abonos) {
+      if (a.comprobanteId) activeIds.add(a.comprobanteId);
+    }
+  }
+  cleanupOrphanReceipts(activeIds);
+}
+
+async function handleReceiptFileSelected(file) {
+  if (!file) return;
+  const apiKey = (state.settings.geminiApiKey || '').trim();
+  if (!apiKey) {
+    el.scanNoKeyWarning.classList.remove('hidden');
+    el.scanErrorAlert.textContent = 'Configura tu API Key de Gemini en Ajustes antes de escanear.';
+    el.scanErrorAlert.classList.remove('hidden');
+    return;
+  }
+
+  el.scanCaptureStep.classList.add('hidden');
+  el.scanReviewStep.classList.add('hidden');
+  el.scanErrorAlert.classList.add('hidden');
+  el.scanLoadingStep.classList.remove('hidden');
+
+  try {
+    const { base64Data, mimeType, previewUrl } = await compressImageToBase64(file);
+    currentScanPreviewUrl = previewUrl;
+    const result = await analyzeReceiptWithGemini(apiKey, base64Data, mimeType);
+
+    el.scanPreviewImg.src = previewUrl;
+    el.scanFecha.value = result.fecha || getTodayISO();
+    const comercioText = [result.comercio, result.numeroBoleta ? `#${result.numeroBoleta}` : '']
+      .filter(Boolean)
+      .join(' ');
+    el.scanComercio.value = comercioText;
+    el.scanDetectedInfo.textContent = `${result.items.length} ítem(s) detectado(s)`;
+
+    scanDraftItems = result.items.map((it) => ({ ...it }));
+    renderScanDraftItems();
+
+    el.scanLoadingStep.classList.add('hidden');
+    el.scanReviewStep.classList.remove('hidden');
+  } catch (err) {
+    el.scanLoadingStep.classList.add('hidden');
+    el.scanCaptureStep.classList.remove('hidden');
+    el.scanErrorAlert.textContent = err.message || 'No se pudo procesar la boleta.';
+    el.scanErrorAlert.classList.remove('hidden');
+  }
+}
+
+function renderScanDraftItems() {
+  const dec = state.settings.decimals ?? 0;
+  el.scanItemsContainer.innerHTML = scanDraftItems.map((item, idx) => {
+    const unitOptions = [...COMMON_UNITS];
+    if (item.unidad && !unitOptions.includes(item.unidad)) {
+      unitOptions.unshift(item.unidad);
+    }
+    return `
+      <div class="scan-item-row" data-scan-index="${idx}">
+        <div class="scan-row-head">
+          <input class="input" data-field="nombre" type="text" value="${escapeHtml(item.nombre)}" placeholder="Nombre del material" aria-label="Nombre del material">
+          <button class="btn btn-danger btn-sm" data-remove-scan-item="${idx}" type="button" title="Quitar ítem" aria-label="Quitar ítem">${ICONS.close}</button>
+        </div>
+        <div class="scan-row-nums">
+          <div>
+            <label>Cant.</label>
+            <input class="input tabular" data-field="cantidad" type="text" inputmode="decimal" value="${formatNumberEsCL(item.cantidad, 3)}">
+          </div>
+          <div>
+            <label>Unidad</label>
+            <select class="select" data-field="unidad">
+              ${unitOptions.map((u) => `<option value="${escapeHtml(u)}" ${u === item.unidad ? 'selected' : ''}>${escapeHtml(u)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label>V. Unit.</label>
+            <input class="input tabular" data-field="valorUnitario" type="text" inputmode="decimal" value="${formatNumberEsCL(roundNumber(item.valorUnitario, 2), 2, dec)}">
+          </div>
+          <div>
+            <label>Total</label>
+            <input class="input tabular" data-field="total" type="text" inputmode="decimal" value="${formatNumberEsCL(roundNumber(item.total, dec), dec, dec)}">
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  updateScanGrandTotal();
+}
+
+function updateScanGrandTotal() {
+  const sum = scanDraftItems.reduce((acc, it) => acc + toFiniteNumber(it.total, 0), 0);
+  el.scanGrandTotal.textContent = formatMoney(sum, state.settings);
+}
+
+// --- Event Listeners ---
+function bindEvents() {
+  // Bottom Nav
+  document.querySelectorAll('.nav-btn').forEach((btn) => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+
+  // Cerrar modales
+  document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = document.getElementById(btn.dataset.closeModal);
+      if (target) closeModal(target);
+    });
+  });
+
+  document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) closeModal(backdrop);
+    });
+  });
+
+  // Selector de proyecto y nuevo proyecto
+  el.projectSelect.addEventListener('change', (e) => {
+    state = setActiveProject(state, e.target.value);
+    renderAll();
+  });
+
+  const handleCreateProject = () => {
+    const name = prompt('Nombre del nuevo proyecto u obra:');
+    if (!name) return;
+    try {
+      createProject(state, name);
+      renderAll();
+      showToast('Proyecto creado');
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  el.btnNewProjectTop.addEventListener('click', handleCreateProject);
+  el.btnCreateProjectSettings.addEventListener('click', handleCreateProject);
+
+  // Botones rápidos y de pestañas
+  el.quickAddAbono.addEventListener('click', () => openAbonoModal());
+  el.btnAddAbonoTab.addEventListener('click', () => openAbonoModal());
+
+  el.quickAddGasto.addEventListener('click', () => openGastoModal());
+  el.btnAddGastoTab.addEventListener('click', () => openGastoModal());
+
+  el.quickScanBoleta.addEventListener('click', openScanModal);
+  el.btnScanBoletaTab.addEventListener('click', openScanModal);
+
+  // Filtros de gastos
+  el.gastosSearchInput.addEventListener('input', renderGastos);
+  el.gastosMonthFilter.addEventListener('change', renderGastos);
+
+  // Acciones delegadas en últimos movimientos (abrir foto de boleta o comprobante)
+  el.recentMovementsList.addEventListener('click', (e) => {
+    const card = e.target.closest('[data-view-receipt]');
+    if (!card || e.target.closest('button')) return;
+    const project = getActiveProject(state);
+    if (card.dataset.abonoId) {
+      const abono = project.abonos.find((item) => item.id === card.dataset.abonoId) || null;
+      openReceiptViewer(card.dataset.viewReceipt, abono);
+      return;
+    }
+    const gasto = project.gastos.find((item) => item.id === card.dataset.gastoId) || null;
+    openReceiptViewer(card.dataset.viewReceipt, gasto);
+  });
+
+  // Acciones delegadas en lista de gastos
+  el.gastosList.addEventListener('click', (e) => {
+    const editBtn = e.target.closest('[data-edit-gasto]');
+    const delBtn = e.target.closest('[data-delete-gasto]');
+    const project = getActiveProject(state);
+
+    if (editBtn) {
+      const g = project.gastos.find((item) => item.id === editBtn.dataset.editGasto);
+      if (g) openGastoModal(g);
+      return;
+    }
+    if (delBtn) {
+      if (confirm('¿Eliminar este gasto?')) {
+        deleteGasto(state, delBtn.dataset.deleteGasto);
+        scheduleOrphanReceiptsCleanup();
+        renderAll();
+        showToast('Gasto eliminado');
+      }
+      return;
+    }
+
+    const card = e.target.closest('[data-view-receipt]');
+    if (card) {
+      const gasto = project.gastos.find((item) => item.id === card.dataset.gastoId) || null;
+      openReceiptViewer(card.dataset.viewReceipt, gasto);
+    }
+  });
+
+  // Acciones delegadas en lista de abonos
+  el.abonosList.addEventListener('click', (e) => {
+    const editBtn = e.target.closest('[data-edit-abono]');
+    const delBtn = e.target.closest('[data-delete-abono]');
+    const project = getActiveProject(state);
+
+    if (editBtn) {
+      const a = project.abonos.find((item) => item.id === editBtn.dataset.editAbono);
+      if (a) openAbonoModal(a);
+      return;
+    }
+    if (delBtn) {
+      if (confirm('¿Eliminar este abono?')) {
+        deleteAbono(state, delBtn.dataset.deleteAbono);
+        scheduleOrphanReceiptsCleanup();
+        renderAll();
+        showToast('Abono eliminado');
+      }
+      return;
+    }
+
+    const card = e.target.closest('[data-view-receipt]');
+    if (card) {
+      const abono = project.abonos.find((item) => item.id === card.dataset.abonoId) || null;
+      openReceiptViewer(card.dataset.viewReceipt, abono);
+    }
+  });
+
+  // Selector de método y lectura de comprobante en Abono
+  el.btnAbonoEfectivo.addEventListener('click', () => setAbonoMethod('efectivo'));
+  el.btnAbonoTransferencia.addEventListener('click', () => setAbonoMethod('transferencia'));
+
+  el.btnGoToSettingsFromAbono.addEventListener('click', () => {
+    closeModal(el.modalAbono);
+    switchTab('ajustes');
+    el.apiKeyInput.focus();
+  });
+
+  el.abonoCameraInput.addEventListener('change', (e) => {
+    if (e.target.files?.[0]) handleTransferFileSelected(e.target.files[0]);
+  });
+
+  el.abonoGalleryInput.addEventListener('change', (e) => {
+    if (e.target.files?.[0]) handleTransferFileSelected(e.target.files[0]);
+  });
+
+  el.btnAbonoChangeImg.addEventListener('click', () => {
+    resetAbonoTransferUI();
+  });
+
+  el.abonoPreviewImg.addEventListener('click', () => {
+    if (currentAbonoPreviewUrl) {
+      openReceiptViewer('', {
+        descripcion: el.abonoDescripcion.value.trim() || 'Comprobante de transferencia',
+        fecha: el.abonoFecha.value || getTodayISO(),
+        metodo: 'transferencia'
+      }, currentAbonoPreviewUrl);
+    }
+  });
+
+  // Submit Abono
+  el.formAbono.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const metodo = el.abonoMetodo.value === 'transferencia' ? 'transferencia' : 'efectivo';
+    const parsedMonto = parseLocalizedNumber(el.abonoMonto.value, { isMoney: true });
+    const monto = Number.isFinite(parsedMonto) ? parsedMonto : 0;
+    if (monto <= 0) {
+      alert(metodo === 'transferencia'
+        ? 'Sube un comprobante válido o ingresa un monto mayor a 0.'
+        : 'Ingresa un monto válido mayor a 0.');
+      return;
+    }
+
+    const fecha = el.abonoFecha.value || getTodayISO();
+    const descripcion = el.abonoDescripcion.value.trim() || (metodo === 'transferencia' ? 'Transferencia' : 'Abono efectivo');
+    let comprobanteId = '';
+
+    if (metodo === 'transferencia') {
+      comprobanteId = el.abonoComprobanteId.value || '';
+      if (currentAbonoPreviewUrl) {
+        if (!comprobanteId) comprobanteId = generateId('comp');
+        try {
+          await saveReceiptImage(comprobanteId, currentAbonoPreviewUrl, { fecha, comercio: descripcion });
+        } catch (err) {
+          console.warn('No se pudo guardar copia del comprobante:', err);
+        }
+      }
+    }
+
+    upsertAbono(state, {
+      id: el.abonoId.value || generateId('ab'),
+      monto,
+      fecha,
+      descripcion,
+      metodo,
+      comprobanteId
+    });
+
+    if (metodo === 'efectivo') {
+      scheduleOrphanReceiptsCleanup();
+    }
+
+    closeModal(el.modalAbono);
+    renderAll();
+    showToast('Abono guardado');
+  });
+
+  // Cálculos dinámicos en modal Gasto
+  el.gastoUnidad.addEventListener('change', toggleCustomUnitVisibility);
+  el.gastoCantidad.addEventListener('input', syncGastoTotalFromUnit);
+  el.gastoUnitario.addEventListener('input', syncGastoTotalFromUnit);
+  el.gastoTotal.addEventListener('input', syncGastoUnitFromTotal);
+
+  // Submit Gasto Manual
+  el.formGasto.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const nombre = el.gastoNombre.value.trim();
+    if (!nombre) {
+      alert('Ingresa el nombre del material.');
+      return;
+    }
+    const parsedQty = parseLocalizedNumber(el.gastoCantidad.value, { isMoney: false });
+    const cantidad = Number.isFinite(parsedQty) && parsedQty > 0 ? parsedQty : 1;
+    const unidad = el.gastoUnidad.value === '__otra__'
+      ? (el.gastoCustomUnit.value.trim() || 'un')
+      : el.gastoUnidad.value;
+    const parsedUnit = parseLocalizedNumber(el.gastoUnitario.value, { isMoney: true });
+    const valorUnitario = Number.isFinite(parsedUnit) && parsedUnit >= 0 ? parsedUnit : 0;
+    const parsedTotal = parseLocalizedNumber(el.gastoTotal.value, { isMoney: true });
+    const dec = state.settings.decimals ?? 0;
+    const total = Number.isFinite(parsedTotal) && parsedTotal >= 0
+      ? parsedTotal
+      : roundNumber(cantidad * valorUnitario, dec);
+
+    upsertGasto(state, {
+      id: el.gastoId.value || generateId('ga'),
+      boletaId: el.gastoBoletaId.value || '',
+      nombre,
+      cantidad: cantidad > 0 ? cantidad : 1,
+      unidad,
+      valorUnitario,
+      total,
+      fecha: el.gastoFecha.value || getTodayISO(),
+      comercio: el.gastoComercio.value.trim()
+    });
+
+    closeModal(el.modalGasto);
+    renderAll();
+    showToast('Gasto guardado');
+  });
+
+  // Escaneo de boleta
+  el.btnGoToSettingsFromScan.addEventListener('click', () => {
+    closeModal(el.modalScan);
+    switchTab('ajustes');
+    el.apiKeyInput.focus();
+  });
+
+  el.scanCameraInput.addEventListener('change', (e) => {
+    if (e.target.files?.[0]) handleReceiptFileSelected(e.target.files[0]);
+  });
+
+  el.scanGalleryInput.addEventListener('change', (e) => {
+    if (e.target.files?.[0]) handleReceiptFileSelected(e.target.files[0]);
+  });
+
+  el.btnScanAnother.addEventListener('click', () => {
+    resetScanModal();
+  });
+
+  el.scanPreviewImg.addEventListener('click', () => {
+    if (currentScanPreviewUrl) {
+      openReceiptViewer('', { fecha: el.scanFecha.value, comercio: el.scanComercio.value.trim() }, currentScanPreviewUrl);
+    }
+  });
+
+  el.btnReceiptZoom.addEventListener('click', () => {
+    setReceiptZoom(!el.receiptViewerImg.classList.contains('zoomed'));
+  });
+
+  el.receiptViewerImg.addEventListener('click', () => {
+    setReceiptZoom(!el.receiptViewerImg.classList.contains('zoomed'));
+  });
+
+  el.btnScanAddItem.addEventListener('click', () => {
+    scanDraftItems.push({
+      nombre: '',
+      cantidad: 1,
+      unidad: 'un',
+      valorUnitario: 0,
+      total: 0
+    });
+    renderScanDraftItems();
+  });
+
+  el.scanItemsContainer.addEventListener('click', (e) => {
+    const removeBtn = e.target.closest('[data-remove-scan-item]');
+    if (removeBtn) {
+      const idx = Number(removeBtn.dataset.removeScanItem);
+      scanDraftItems.splice(idx, 1);
+      renderScanDraftItems();
+    }
+  });
+
+  el.scanItemsContainer.addEventListener('input', (e) => {
+    const row = e.target.closest('[data-scan-index]');
+    if (!row) return;
+    const idx = Number(row.dataset.scanIndex);
+    const field = e.target.dataset.field;
+    const item = scanDraftItems[idx];
+    if (!item || !field) return;
+
+    const dec = state.settings.decimals ?? 0;
+
+    if (field === 'nombre' || field === 'unidad') {
+      item[field] = e.target.value;
+      return;
+    }
+
+    const parsedVal = parseLocalizedNumber(e.target.value, { isMoney: field !== 'cantidad' });
+    item[field] = Number.isFinite(parsedVal) ? parsedVal : 0;
+
+    if (field === 'cantidad' || field === 'valorUnitario') {
+      const qty = item.cantidad > 0 ? item.cantidad : 1;
+      item.total = roundNumber(qty * item.valorUnitario, dec);
+      const totalInput = row.querySelector('[data-field="total"]');
+      if (totalInput) totalInput.value = formatNumberEsCL(item.total, dec, dec);
+    } else if (field === 'total') {
+      const qty = item.cantidad > 0 ? item.cantidad : 1;
+      item.valorUnitario = roundNumber(item.total / qty, 2);
+      const unitInput = row.querySelector('[data-field="valorUnitario"]');
+      if (unitInput) unitInput.value = formatNumberEsCL(item.valorUnitario, 2, dec);
+    }
+
+    updateScanGrandTotal();
+  });
+
+  el.btnScanSaveAll.addEventListener('click', async () => {
+    const validItems = scanDraftItems.filter((it) => (it.nombre || '').trim().length > 0);
+    if (validItems.length === 0) {
+      alert('Agrega al menos un material con nombre antes de guardar.');
+      return;
+    }
+
+    const fecha = el.scanFecha.value || getTodayISO();
+    const comercio = el.scanComercio.value.trim();
+    const boletaId = generateId('bol');
+
+    if (currentScanPreviewUrl) {
+      try {
+        await saveReceiptImage(boletaId, currentScanPreviewUrl, { fecha, comercio });
+      } catch (err) {
+        console.warn('No se pudo guardar copia de la boleta:', err);
+      }
+    }
+
+    addMultipleGastos(
+      state,
+      validItems.map((it) => ({
+        id: generateId('ga'),
+        fecha,
+        nombre: it.nombre.trim(),
+        cantidad: toFiniteNumber(it.cantidad, 1) || 1,
+        unidad: (it.unidad || 'un').trim(),
+        valorUnitario: toFiniteNumber(it.valorUnitario, 0),
+        total: toFiniteNumber(it.total, 0),
+        comercio,
+        boletaId
+      }))
+    );
+
+    closeModal(el.modalScan);
+    renderAll();
+    showToast(`${validItems.length} gasto(s) y foto guardados`);
+  });
+
+  // Ajustes: API Key
+  el.btnToggleApiKey.addEventListener('click', () => {
+    el.apiKeyInput.type = el.apiKeyInput.type === 'password' ? 'text' : 'password';
+  });
+
+  el.btnSaveApiKey.addEventListener('click', () => {
+    updateSettings(state, { geminiApiKey: el.apiKeyInput.value.trim() });
+    el.apiKeyStatus.textContent = 'API Key guardada en este dispositivo.';
+    el.apiKeyStatus.className = 'alert alert-success';
+    showToast('API Key guardada');
+  });
+
+  el.btnTestApiKey.addEventListener('click', async () => {
+    const key = el.apiKeyInput.value.trim();
+    el.apiKeyStatus.textContent = 'Verificando conexión con Gemini...';
+    el.apiKeyStatus.className = 'alert alert-warning';
+    try {
+      await testGeminiApiKey(key);
+      updateSettings(state, { geminiApiKey: key });
+      el.apiKeyStatus.textContent = 'Conexión exitosa con Gemini 2.5 Flash. Ya puedes escanear boletas.';
+      el.apiKeyStatus.className = 'alert alert-success';
+    } catch (err) {
+      el.apiKeyStatus.textContent = err.message;
+      el.apiKeyStatus.className = 'alert alert-danger';
+    }
+  });
+
+  // Ajustes: Moneda y decimales
+  el.currencySelect.addEventListener('change', (e) => {
+    const preset = CURRENCY_PRESETS[e.target.value];
+    if (!preset) return;
+    updateSettings(state, {
+      currency: preset.code,
+      currencySymbol: preset.symbol,
+      decimals: preset.decimals
+    });
+    renderAll();
+    showToast(`Moneda cambiada a ${preset.code}`);
+  });
+
+  el.decimalsSelect.addEventListener('change', (e) => {
+    updateSettings(state, { decimals: Number(e.target.value) === 2 ? 2 : 0 });
+    renderAll();
+  });
+
+  // Ajustes: Proyectos
+  el.projectsSettingsList.addEventListener('click', (e) => {
+    const renameBtn = e.target.closest('[data-rename-project]');
+    const deleteBtn = e.target.closest('[data-delete-project]');
+
+    if (renameBtn) {
+      const id = renameBtn.dataset.renameProject;
+      const proj = state.projects.find((p) => p.id === id);
+      if (!proj) return;
+      const next = prompt('Nuevo nombre para el proyecto:', proj.name);
+      if (!next) return;
+      try {
+        renameProject(state, id, next);
+        renderAll();
+        showToast('Proyecto renombrado');
+      } catch (err) {
+        alert(err.message);
+      }
+    } else if (deleteBtn) {
+      const id = deleteBtn.dataset.deleteProject;
+      const proj = state.projects.find((p) => p.id === id);
+      if (!proj) return;
+      if (confirm(`¿Eliminar el proyecto "${proj.name}" y todos sus abonos y gastos?`)) {
+        try {
+          state = deleteProject(state, id);
+          scheduleOrphanReceiptsCleanup();
+          renderAll();
+          showToast('Proyecto eliminado');
+        } catch (err) {
+          alert(err.message);
+        }
+      }
+    }
+  });
+
+  // Exportar / Respaldo
+  el.btnExportCSV.addEventListener('click', () => {
+    const project = getActiveProject(state);
+    const csv = exportProjectToCSV(project, state.settings);
+    const safeName = project.name.replace(/[^a-z0-9-_]+/gi, '_').toLowerCase();
+    downloadFile(`materiales_${safeName}_${getTodayISO()}.csv`, csv, 'text/csv;charset=utf-8;');
+    showToast('Archivo Excel (.csv) descargado');
+  });
+
+  el.btnExportJSON.addEventListener('click', () => {
+    const json = exportBackupJSON(state);
+    downloadFile(`respaldo_materiales_${getTodayISO()}.json`, json, 'application/json');
+    showToast('Respaldo descargado');
+  });
+
+  el.btnImportJSON.addEventListener('click', () => {
+    el.importJsonFile.click();
+  });
+
+  el.importJsonFile.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      if (!confirm('Al restaurar un respaldo se reemplazarán los proyectos actuales en este dispositivo. ¿Continuar?')) {
+        return;
+      }
+      state = importBackupJSON(text);
+      renderAll();
+      showToast('Respaldo restaurado correctamente');
+    } catch (err) {
+      alert(err.message || 'No se pudo importar el respaldo.');
+    } finally {
+      el.importJsonFile.value = '';
+    }
+  });
+}
+
+// --- Service Worker ---
+function registerServiceWorker() {
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    navigator.serviceWorker.register('./sw.js').catch((err) => {
+      console.warn('No se pudo registrar el Service Worker:', err);
+    });
+  }
+}
+
+// --- Init ---
+bindEvents();
+renderAll();
+registerServiceWorker();

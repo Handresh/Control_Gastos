@@ -1,0 +1,20 @@
+{
+  "name": "Control de Materiales",
+  "short_name": "Materiales",
+  "description": "Control de abonos, gastos de materiales por detalle y escaneo automático de boletas.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#f5f5f7",
+  "background_color": "#f5f5f7",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
