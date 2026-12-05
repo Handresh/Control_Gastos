@@ -378,6 +378,16 @@
       <form id="formGasto" class="form-grid">
         <input id="gastoId" type="hidden">
         <input id="gastoBoletaId" type="hidden">
+        <input id="gastoTipoDocumento" type="hidden" value="boleta">
+
+        <div class="field">
+          <label>Tipo de documento *</label>
+          <div id="gastoDocTypeControl" class="segmented-control" role="group" aria-label="Tipo de documento">
+            <button id="btnGastoBoleta" class="segmented-btn active" data-gasto-doctype="boleta" type="button">Boleta (IVA incl.)</button>
+            <button id="btnGastoFactura" class="segmented-btn" data-gasto-doctype="factura" type="button">Factura (Neto + IVA)</button>
+          </div>
+        </div>
+
         <div class="field">
           <label for="gastoNombre">Nombre del material *</label>
           <input id="gastoNombre" class="input" type="text" list="materialSuggestions" required placeholder="Ej: Cemento Portland 25 kg">
@@ -397,16 +407,36 @@
           <label for="gastoCustomUnit">Especificar otra unidad *</label>
           <input id="gastoCustomUnit" class="input" type="text" placeholder="Ej: tonelada, par, juego">
         </div>
-        <div class="form-row-2">
+        <div class="form-row-3">
           <div class="field">
-            <label for="gastoUnitario">Valor unitario *</label>
+            <label id="gastoUnitarioLabel" for="gastoUnitario">Valor unitario *</label>
             <input id="gastoUnitario" class="input tabular" type="text" inputmode="decimal" required placeholder="Ej: 2.000">
           </div>
           <div class="field">
-            <label for="gastoTotal">Total *</label>
+            <label for="gastoDescuento">Descuento</label>
+            <input id="gastoDescuento" class="input tabular" type="text" inputmode="decimal" value="0" placeholder="0">
+          </div>
+          <div class="field">
+            <label id="gastoTotalLabel" for="gastoTotal">Total *</label>
             <input id="gastoTotal" class="input tabular" type="text" inputmode="decimal" required placeholder="Ej: 2.000">
           </div>
         </div>
+
+        <div id="gastoFacturaBreakdown" class="tax-breakdown hidden">
+          <div class="tax-row">
+            <span>Neto</span>
+            <span id="gastoFacturaNeto" class="tabular">$0</span>
+          </div>
+          <div class="tax-row">
+            <span>IVA (19%)</span>
+            <span id="gastoFacturaIva" class="tabular">$0</span>
+          </div>
+          <div class="tax-row total-row">
+            <span>Total Factura (Neto + IVA)</span>
+            <span id="gastoFacturaTotal" class="tabular">$0</span>
+          </div>
+        </div>
+
         <div class="form-row-2">
           <div class="field">
             <label for="gastoFecha">Fecha de compra *</label>
@@ -497,15 +527,32 @@
           </div>
         </div>
 
+        <div class="field">
+          <label>Tipo de documento *</label>
+          <input id="scanTipoDocumento" type="hidden" value="boleta">
+          <div id="scanDocTypeControl" class="segmented-control" role="group" aria-label="Tipo de documento detectado">
+            <button id="btnScanBoleta" class="segmented-btn active" data-scan-doctype="boleta" type="button">Boleta (IVA incl.)</button>
+            <button id="btnScanFactura" class="segmented-btn" data-scan-doctype="factura" type="button">Factura (Neto + IVA)</button>
+          </div>
+          <div id="scanDocHint" class="field-hint hidden">
+            Los valores por material son Netos; el 19% de IVA se suma automáticamente al total.
+          </div>
+        </div>
+
         <div class="form-row-2">
           <div class="field">
             <label for="scanFecha">Fecha de compra *</label>
             <input id="scanFecha" class="input" type="date" required>
           </div>
           <div class="field">
-            <label for="scanComercio">Comercio / Boleta</label>
+            <label for="scanComercio">Comercio / Folio</label>
             <input id="scanComercio" class="input" type="text" placeholder="Ej: Sodimac #1234">
           </div>
+        </div>
+
+        <div class="field">
+          <label for="scanDescuentoGlobal">Descuento global del documento</label>
+          <input id="scanDescuentoGlobal" class="input tabular" type="text" inputmode="decimal" value="0" placeholder="0">
         </div>
 
         <div class="section-header">
@@ -518,9 +565,27 @@
 
         <div id="scanItemsContainer" class="scan-items-list"></div>
 
-        <div class="scan-total-bar">
-          <span>Total boleta a registrar</span>
-          <span id="scanGrandTotal">$0</span>
+        <div id="scanTotalsCard" class="tax-breakdown">
+          <div id="scanRowSubtotal" class="tax-row hidden">
+            <span>Subtotal ítems</span>
+            <span id="scanSubtotalVal" class="tabular">$0</span>
+          </div>
+          <div id="scanRowDescuento" class="tax-row hidden">
+            <span>Descuento global</span>
+            <span id="scanDescuentoVal" class="tabular">-$0</span>
+          </div>
+          <div id="scanRowNeto" class="tax-row hidden">
+            <span>Neto</span>
+            <span id="scanNetoVal" class="tabular">$0</span>
+          </div>
+          <div id="scanRowIva" class="tax-row hidden">
+            <span>IVA (19%)</span>
+            <span id="scanIvaVal" class="tabular">$0</span>
+          </div>
+          <div class="tax-row total-row">
+            <span id="scanGrandTotalLabel">Total boleta a registrar</span>
+            <span id="scanGrandTotal" class="tabular">$0</span>
+          </div>
         </div>
 
         <button id="btnScanSaveAll" class="btn btn-primary btn-block" type="button">Guardar todos los gastos</button>
