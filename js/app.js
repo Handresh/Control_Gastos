@@ -174,6 +174,7 @@ const el = {
   scanRowSubtotal: document.getElementById('scanRowSubtotal'),
   scanSubtotalVal: document.getElementById('scanSubtotalVal'),
   scanRowDescuento: document.getElementById('scanRowDescuento'),
+  scanDescuentoLabel: document.getElementById('scanDescuentoLabel'),
   scanDescuentoVal: document.getElementById('scanDescuentoVal'),
   scanRowNeto: document.getElementById('scanRowNeto'),
   scanNetoVal: document.getElementById('scanNetoVal'),
@@ -345,7 +346,7 @@ function renderResumen() {
         <div class="item-meta">
           <span class="badge ${docBadgeClass}">${docLabel}</span>
           <span>${g.cantidad} ${escapeHtml(g.unidad)} × ${formatMoney(g.valorUnitario, s)}${isFactura ? ' (Neto)' : ''}</span>
-          ${g.descuento > 0 ? `<span>· Desc: -${formatMoney(g.descuento, s)}</span>` : ''}
+          ${g.descuento > 0 ? `<span>· Desc: ${formatNumberEsCL(g.descuento, 2)}%</span>` : ''}
           <span class="meta-inline">${ICONS.calendar} ${formatDateDisplay(g.fecha)}</span>
           ${g.comercio ? `<span class="meta-inline">${ICONS.store} ${escapeHtml(g.comercio)}</span>` : ''}
         </div>
@@ -422,7 +423,7 @@ function renderGastos() {
       <div class="item-meta">
         <span><strong>${g.cantidad}</strong> ${escapeHtml(g.unidad)}</span>
         <span>· P. Unit${isFactura ? ' Neto' : ''}: ${formatMoney(g.valorUnitario, s)}</span>
-        ${g.descuento > 0 ? `<span>· Desc: -${formatMoney(g.descuento, s)}</span>` : ''}
+        ${g.descuento > 0 ? `<span>· Desc: ${formatNumberEsCL(g.descuento, 2)}%</span>` : ''}
         <span class="meta-inline">· ${ICONS.calendar} ${formatDateDisplay(g.fecha)}</span>
       </div>
       ${isFactura ? `<div class="item-tax-line">Neto: ${formatMoney(g.neto, s)} · IVA (19%): ${formatMoney(g.iva, s)} · Total: ${formatMoney(g.total, s)}</div>` : ''}
@@ -688,7 +689,7 @@ function openGastoModal(gasto = null) {
   toggleCustomUnitVisibility();
 
   el.gastoUnitario.value = gasto ? formatNumberEsCL(gasto.valorUnitario, 2, dec) : '';
-  el.gastoDescuento.value = gasto ? formatNumberEsCL(gasto.descuento || 0, dec, dec) : '0';
+  el.gastoDescuento.value = gasto ? formatNumberEsCL(gasto.descuento || 0, 2) : '0';
 
   const editableSubtotal = gasto
     ? (isFactura ? (gasto.neto > 0 ? gasto.neto : roundNumber(gasto.total / 1.19, dec)) : gasto.total)
@@ -705,11 +706,11 @@ function openGastoModal(gasto = null) {
 function syncGastoTotalFromUnit() {
   const qty = parseLocalizedNumber(el.gastoCantidad.value, { isMoney: false });
   const unit = parseLocalizedNumber(el.gastoUnitario.value, { isMoney: true });
-  const parsedDesc = parseLocalizedNumber(el.gastoDescuento.value, { isMoney: true });
-  const desc = Number.isFinite(parsedDesc) && parsedDesc > 0 ? parsedDesc : 0;
+  const parsedDesc = parseLocalizedNumber(el.gastoDescuento.value, { isMoney: false });
+  const descPct = Number.isFinite(parsedDesc) && parsedDesc > 0 ? Math.min(100, parsedDesc) : 0;
   const dec = state.settings.decimals ?? 0;
   if (Number.isFinite(unit) && Number.isFinite(qty) && qty > 0) {
-    const lineSubtotal = Math.max(0, roundNumber(qty * unit - desc, dec));
+    const lineSubtotal = Math.max(0, roundNumber(qty * unit * (1 - descPct / 100), dec));
     el.gastoTotal.value = formatNumberEsCL(lineSubtotal, dec, dec);
   }
   updateGastoFacturaBreakdown();
@@ -718,11 +719,11 @@ function syncGastoTotalFromUnit() {
 function syncGastoUnitFromTotal() {
   const qty = parseLocalizedNumber(el.gastoCantidad.value, { isMoney: false });
   const total = parseLocalizedNumber(el.gastoTotal.value, { isMoney: true });
-  const parsedDesc = parseLocalizedNumber(el.gastoDescuento.value, { isMoney: true });
-  const desc = Number.isFinite(parsedDesc) && parsedDesc > 0 ? parsedDesc : 0;
+  const parsedDesc = parseLocalizedNumber(el.gastoDescuento.value, { isMoney: false });
+  const descPct = Number.isFinite(parsedDesc) && parsedDesc > 0 ? Math.min(100, parsedDesc) : 0;
   const dec = state.settings.decimals ?? 0;
-  if (Number.isFinite(total) && Number.isFinite(qty) && qty > 0) {
-    el.gastoUnitario.value = formatNumberEsCL(roundNumber((total + desc) / qty, 2), 2, dec);
+  if (Number.isFinite(total) && Number.isFinite(qty) && qty > 0 && descPct < 100) {
+    el.gastoUnitario.value = formatNumberEsCL(roundNumber(total / (qty * (1 - descPct / 100)), 2), 2, dec);
   }
   updateGastoFacturaBreakdown();
 }
@@ -865,7 +866,7 @@ async function handleReceiptFileSelected(file) {
       .filter(Boolean)
       .join(' ');
     el.scanComercio.value = comercioText;
-    el.scanDescuentoGlobal.value = formatNumberEsCL(result.descuentoGlobal || 0, dec, dec);
+    el.scanDescuentoGlobal.value = formatNumberEsCL(result.descuentoGlobal || 0, 2);
     const docLabel = result.tipoDocumento === 'factura' ? 'Factura' : 'Boleta';
     el.scanDetectedInfo.textContent = `${docLabel} · ${result.items.length} ítem(s) detectado(s)`;
 
@@ -912,8 +913,8 @@ function renderScanDraftItems() {
             <input class="input tabular" data-field="valorUnitario" type="text" inputmode="decimal" value="${formatNumberEsCL(roundNumber(item.valorUnitario, 2), 2, dec)}">
           </div>
           <div>
-            <label>Desc.</label>
-            <input class="input tabular" data-field="descuento" type="text" inputmode="decimal" value="${formatNumberEsCL(roundNumber(item.descuento || 0, dec), dec, dec)}">
+            <label>Desc. (%)</label>
+            <input class="input tabular" data-field="descuento" type="text" inputmode="decimal" value="${formatNumberEsCL(roundNumber(item.descuento || 0, 2), 2)}">
           </div>
           <div>
             <label>${isFactura ? 'Subt. Neto' : 'Subtotal'}</label>
@@ -932,8 +933,8 @@ function updateScanTotals() {
   const s = state.settings;
   const tipoDocumento = el.scanTipoDocumento.value === 'factura' ? 'factura' : 'boleta';
   const isFactura = tipoDocumento === 'factura';
-  const parsedDescGlobal = parseLocalizedNumber(el.scanDescuentoGlobal.value, { isMoney: true });
-  const descuentoGlobal = Number.isFinite(parsedDescGlobal) && parsedDescGlobal > 0 ? parsedDescGlobal : 0;
+  const parsedDescGlobal = parseLocalizedNumber(el.scanDescuentoGlobal.value, { isMoney: false });
+  const descuentoGlobal = Number.isFinite(parsedDescGlobal) && parsedDescGlobal > 0 ? Math.min(100, parsedDescGlobal) : 0;
 
   const summary = computeDocumentTotals(scanDraftItems, {
     tipoDocumento,
@@ -941,11 +942,12 @@ function updateScanTotals() {
     decimals: dec
   });
 
-  const hasGlobalDesc = summary.descuentoGlobal > 0;
+  const hasGlobalDesc = summary.descuentoGlobalPct > 0;
   el.scanRowSubtotal.classList.toggle('hidden', !hasGlobalDesc);
   el.scanRowDescuento.classList.toggle('hidden', !hasGlobalDesc);
   el.scanSubtotalVal.textContent = formatMoney(summary.subtotalItems, s);
-  el.scanDescuentoVal.textContent = `-${formatMoney(summary.descuentoGlobal, s)}`;
+  el.scanDescuentoLabel.textContent = `Descuento global (${formatNumberEsCL(summary.descuentoGlobalPct, 2)}%)`;
+  el.scanDescuentoVal.textContent = `-${formatMoney(summary.descuentoGlobalMonto, s)}`;
 
   el.scanRowNeto.classList.toggle('hidden', !isFactura);
   el.scanRowIva.classList.toggle('hidden', !isFactura);
@@ -1188,13 +1190,13 @@ function bindEvents() {
       : el.gastoUnidad.value;
     const parsedUnit = parseLocalizedNumber(el.gastoUnitario.value, { isMoney: true });
     const valorUnitario = Number.isFinite(parsedUnit) && parsedUnit >= 0 ? parsedUnit : 0;
-    const parsedDesc = parseLocalizedNumber(el.gastoDescuento.value, { isMoney: true });
-    const descuento = Number.isFinite(parsedDesc) && parsedDesc > 0 ? parsedDesc : 0;
+    const parsedDesc = parseLocalizedNumber(el.gastoDescuento.value, { isMoney: false });
+    const descuento = Number.isFinite(parsedDesc) && parsedDesc > 0 ? Math.min(100, parsedDesc) : 0;
     const parsedSubtotal = parseLocalizedNumber(el.gastoTotal.value, { isMoney: true });
     const dec = state.settings.decimals ?? 0;
     const subtotal = Number.isFinite(parsedSubtotal) && parsedSubtotal >= 0
       ? parsedSubtotal
-      : Math.max(0, roundNumber(cantidad * valorUnitario - descuento, dec));
+      : Math.max(0, roundNumber(cantidad * valorUnitario * (1 - descuento / 100), dec));
 
     const calc = computeDocumentTotals(
       [{ nombre, cantidad, unidad, valorUnitario, descuento, subtotal }],
@@ -1300,22 +1302,26 @@ function bindEvents() {
       return;
     }
 
-    const parsedVal = parseLocalizedNumber(e.target.value, { isMoney: field !== 'cantidad' });
+    const parsedVal = parseLocalizedNumber(e.target.value, { isMoney: field !== 'cantidad' && field !== 'descuento' });
     item[field] = Number.isFinite(parsedVal) ? parsedVal : 0;
-    if (field === 'descuento' && item.descuento < 0) item.descuento = 0;
+    if (field === 'descuento') {
+      item.descuento = Math.min(100, Math.max(0, item.descuento));
+    }
 
     if (field === 'cantidad' || field === 'valorUnitario' || field === 'descuento') {
       const qty = item.cantidad > 0 ? item.cantidad : 1;
-      const desc = item.descuento > 0 ? item.descuento : 0;
-      item.subtotal = Math.max(0, roundNumber(qty * item.valorUnitario - desc, dec));
+      const descPct = item.descuento > 0 ? Math.min(100, item.descuento) : 0;
+      item.subtotal = Math.max(0, roundNumber(qty * item.valorUnitario * (1 - descPct / 100), dec));
       const subInput = row.querySelector('[data-field="subtotal"]');
       if (subInput) subInput.value = formatNumberEsCL(item.subtotal, dec, dec);
     } else if (field === 'subtotal') {
       const qty = item.cantidad > 0 ? item.cantidad : 1;
-      const desc = item.descuento > 0 ? item.descuento : 0;
-      item.valorUnitario = roundNumber((item.subtotal + desc) / qty, 2);
-      const unitInput = row.querySelector('[data-field="valorUnitario"]');
-      if (unitInput) unitInput.value = formatNumberEsCL(item.valorUnitario, 2, dec);
+      const descPct = item.descuento > 0 ? Math.min(100, item.descuento) : 0;
+      if (descPct < 100) {
+        item.valorUnitario = roundNumber(item.subtotal / (qty * (1 - descPct / 100)), 2);
+        const unitInput = row.querySelector('[data-field="valorUnitario"]');
+        if (unitInput) unitInput.value = formatNumberEsCL(item.valorUnitario, 2, dec);
+      }
     }
 
     updateScanTotals();
@@ -1330,8 +1336,8 @@ function bindEvents() {
 
     const dec = state.settings.decimals ?? 0;
     const tipoDocumento = el.scanTipoDocumento.value === 'factura' ? 'factura' : 'boleta';
-    const parsedDescGlobal = parseLocalizedNumber(el.scanDescuentoGlobal.value, { isMoney: true });
-    const descuentoGlobal = Number.isFinite(parsedDescGlobal) && parsedDescGlobal > 0 ? parsedDescGlobal : 0;
+    const parsedDescGlobal = parseLocalizedNumber(el.scanDescuentoGlobal.value, { isMoney: false });
+    const descuentoGlobal = Number.isFinite(parsedDescGlobal) && parsedDescGlobal > 0 ? Math.min(100, parsedDescGlobal) : 0;
 
     const calc = computeDocumentTotals(validItems, {
       tipoDocumento,
