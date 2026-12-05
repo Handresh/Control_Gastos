@@ -117,9 +117,17 @@ function normalizeAbono(a) {
 }
 
 function normalizeGasto(g) {
+  const tipoDocumento = g.tipoDocumento === 'factura' ? 'factura' : 'boleta';
   const cantidad = toFiniteNumber(g.cantidad, 1);
   const valorUnitario = toFiniteNumber(g.valorUnitario, 0);
-  const total = toFiniteNumber(g.total, roundNumber(cantidad * valorUnitario));
+  const descuento = Math.max(0, toFiniteNumber(g.descuento, 0));
+  const neto = tipoDocumento === 'factura' ? Math.max(0, toFiniteNumber(g.neto, 0)) : 0;
+  const iva = tipoDocumento === 'factura' ? Math.max(0, toFiniteNumber(g.iva, 0)) : 0;
+  const fallbackTotal = tipoDocumento === 'factura' && neto > 0
+    ? roundNumber(neto + iva, 0)
+    : Math.max(0, roundNumber(cantidad * valorUnitario - descuento, 0));
+  const total = toFiniteNumber(g.total, fallbackTotal);
+
   return {
     id: String(g.id || generateId('ga')),
     fecha: String(g.fecha || getTodayISO()),
@@ -127,6 +135,10 @@ function normalizeGasto(g) {
     cantidad: cantidad > 0 ? cantidad : 1,
     unidad: String(g.unidad || 'un'),
     valorUnitario,
+    descuento,
+    tipoDocumento,
+    neto,
+    iva,
     total,
     comercio: typeof g.comercio === 'string' ? g.comercio : '',
     boletaId: typeof g.boletaId === 'string' ? g.boletaId : '',
@@ -142,6 +154,131 @@ export function toFiniteNumber(val, defaultValue = 0) {
 export function roundNumber(val, decimals = 2) {
   const factor = Math.pow(10, decimals);
   return Math.round((Number(val) + Number.EPSILON) * factor) / factor;
+}
+
+export function computeDocumentTotals(items, { tipoDocumento = 'boleta', descuentoGlobal = 0, decimals = 0 } = {}) {
+  const isFactura = tipoDocumento === 'factura';
+  const prepared = items.map((it) => {
+    const cantidad = toFiniteNumber(it.cantidad, 1) > 0 ? toFiniteNumber(it.cantidad, 1) : 1;
+    const valorUnitario = Math.max(0, toFiniteNumber(it.valorUnitario, 0));
+    const brutoLinea = roundNumber(cantidad * valorUnitario, decimals);
+    const descuentoLinea = Math.max(0, roundNumber(toFiniteNumber(it.descuento, 0), decimals));
+    const hasSubtotal = it.subtotal !== undefined && it.subtotal !== null && it.subtotal !== '' && Number.isFinite(Number(it.subtotal));
+    const subtotal = hasSubtotal
+      ? Math.max(0, roundNumber(Number(it.subtotal), decimals))
+      : Math.max(0, roundNumber(brutoLinea - descuentoLinea, decimals));
+    return {
+      ...it,
+      cantidad,
+      valorUnitario,
+      descuento: descuentoLinea,
+      subtotal
+    };
+  });
+
+  const subtotalItems = roundNumber(prepared.reduce((acc, it) => acc + it.subtotal, 0), decimals);
+  const descGlobalAplicado = subtotalItems > 0
+    ? Math.min(subtotalItems, Math.max(0, roundNumber(toFiniteNumber(descuentoGlobal, 0), decimals)))
+    : 0;
+
+  const step = Math.pow(10, -decimals);
+  let remainingDesc = descGlobalAplicado;
+  let maxIdx = 0;
+  let maxSub = -1;
+
+  const afterGlobal = prepared.map((it, idx) => {
+    if (it.subtotal > maxSub) {
+      maxSub = it.subtotal;
+      maxIdx = idx;
+    }
+    const share = subtotalItems > 0
+      ? roundNumber((it.subtotal / subtotalItems) * descGlobalAplicado, decimals)
+      : 0;
+    const clampedShare = Math.min(it.subtotal, share);
+    remainingDesc = roundNumber(remainingDesc - clampedShare, decimals);
+    return {
+      ...it,
+      _globalShare: clampedShare
+    };
+  });
+
+  if (afterGlobal.length > 0 && Math.abs(remainingDesc) >= step / 2) {
+    const target = afterGlobal[maxIdx];
+    target._globalShare = Math.min(target.subtotal, Math.max(0, roundNumber(target._globalShare + remainingDesc, decimals)));
+  }
+
+  const baseTotal = Math.max(0, roundNumber(subtotalItems - descGlobalAplicado, decimals));
+
+  if (!isFactura) {
+    const itemsFinal = afterGlobal.map((it) => {
+      const totalLinea = Math.max(0, roundNumber(it.subtotal - it._globalShare, decimals));
+      const descuentoTotal = roundNumber(it.descuento + it._globalShare, decimals);
+      const { _globalShare, ...rest } = it;
+      return {
+        ...rest,
+        tipoDocumento: 'boleta',
+        descuento: descuentoTotal,
+        neto: 0,
+        iva: 0,
+        total: totalLinea
+      };
+    });
+
+    return {
+      tipoDocumento: 'boleta',
+      subtotalItems,
+      descuentoGlobal: descGlobalAplicado,
+      neto: 0,
+      iva: 0,
+      total: baseTotal,
+      items: itemsFinal
+    };
+  }
+
+  const netoTotal = baseTotal;
+  const ivaTotal = roundNumber(netoTotal * 0.19, decimals);
+  const grandTotal = roundNumber(netoTotal + ivaTotal, decimals);
+
+  let sumNetoItems = 0;
+  let sumIvaItems = 0;
+  const itemsFactura = afterGlobal.map((it) => {
+    const netoLinea = Math.max(0, roundNumber(it.subtotal - it._globalShare, decimals));
+    const ivaLinea = roundNumber(netoLinea * 0.19, decimals);
+    sumNetoItems = roundNumber(sumNetoItems + netoLinea, decimals);
+    sumIvaItems = roundNumber(sumIvaItems + ivaLinea, decimals);
+    const descuentoTotal = roundNumber(it.descuento + it._globalShare, decimals);
+    const { _globalShare, ...rest } = it;
+    return {
+      ...rest,
+      tipoDocumento: 'factura',
+      descuento: descuentoTotal,
+      neto: netoLinea,
+      iva: ivaLinea,
+      total: roundNumber(netoLinea + ivaLinea, decimals)
+    };
+  });
+
+  if (itemsFactura.length > 0) {
+    const diffNeto = roundNumber(netoTotal - sumNetoItems, decimals);
+    if (Math.abs(diffNeto) >= step / 2) {
+      itemsFactura[maxIdx].neto = Math.max(0, roundNumber(itemsFactura[maxIdx].neto + diffNeto, decimals));
+    }
+    const diffIva = roundNumber(ivaTotal - sumIvaItems, decimals);
+    if (Math.abs(diffIva) >= step / 2) {
+      itemsFactura[maxIdx].iva = Math.max(0, roundNumber(itemsFactura[maxIdx].iva + diffIva, decimals));
+    }
+    itemsFactura[maxIdx].total = roundNumber(itemsFactura[maxIdx].neto + itemsFactura[maxIdx].iva, decimals);
+  }
+
+  return {
+    tipoDocumento: 'factura',
+    subtotalItems,
+    descuentoGlobal: descGlobalAplicado,
+    neto: netoTotal,
+    iva: ivaTotal,
+    total: grandTotal,
+    items: itemsFactura
+  };
 }
 
 export function parseLocalizedNumber(raw, { isMoney = false } = {}) {
@@ -373,18 +510,23 @@ export function exportProjectToCSV(project, settings) {
   rows.push([]);
 
   rows.push(['DETALLE DE GASTOS']);
-  rows.push(['Fecha', 'Material', 'Cantidad', 'Unidad', 'Valor Unitario', 'Total', 'Comercio / Nota', 'Origen']);
+  rows.push(['Fecha', 'Tipo Doc', 'Material', 'Cantidad', 'Unidad', 'Valor Unitario', 'Descuento', 'Neto', 'IVA (19%)', 'Total', 'Comercio / Nota', 'Origen']);
   const sortedGastos = [...project.gastos].sort((a, b) => b.fecha.localeCompare(a.fecha));
   for (const g of sortedGastos) {
+    const isFactura = g.tipoDocumento === 'factura';
     rows.push([
       g.fecha,
+      isFactura ? 'Factura' : 'Boleta',
       g.nombre,
       g.cantidad,
       g.unidad,
       g.valorUnitario,
+      g.descuento || 0,
+      isFactura ? g.neto : '',
+      isFactura ? g.iva : '',
       g.total,
       g.comercio || '',
-      g.boletaId ? 'Boleta IA' : 'Manual'
+      g.boletaId ? 'Documento IA' : 'Manual'
     ]);
   }
   rows.push([]);
