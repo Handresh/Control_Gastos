@@ -120,12 +120,12 @@ function normalizeGasto(g) {
   const tipoDocumento = g.tipoDocumento === 'factura' ? 'factura' : 'boleta';
   const cantidad = toFiniteNumber(g.cantidad, 1);
   const valorUnitario = toFiniteNumber(g.valorUnitario, 0);
-  const descuento = Math.max(0, toFiniteNumber(g.descuento, 0));
+  const descuento = Math.min(100, Math.max(0, toFiniteNumber(g.descuento, 0)));
   const neto = tipoDocumento === 'factura' ? Math.max(0, toFiniteNumber(g.neto, 0)) : 0;
   const iva = tipoDocumento === 'factura' ? Math.max(0, toFiniteNumber(g.iva, 0)) : 0;
   const fallbackTotal = tipoDocumento === 'factura' && neto > 0
     ? roundNumber(neto + iva, 0)
-    : Math.max(0, roundNumber(cantidad * valorUnitario - descuento, 0));
+    : Math.max(0, roundNumber(cantidad * valorUnitario * (1 - descuento / 100), 0));
   const total = toFiniteNumber(g.total, fallbackTotal);
 
   return {
@@ -161,28 +161,28 @@ export function computeDocumentTotals(items, { tipoDocumento = 'boleta', descuen
   const prepared = items.map((it) => {
     const cantidad = toFiniteNumber(it.cantidad, 1) > 0 ? toFiniteNumber(it.cantidad, 1) : 1;
     const valorUnitario = Math.max(0, toFiniteNumber(it.valorUnitario, 0));
-    const brutoLinea = roundNumber(cantidad * valorUnitario, decimals);
-    const descuentoLinea = Math.max(0, roundNumber(toFiniteNumber(it.descuento, 0), decimals));
+    const descPct = Math.min(100, Math.max(0, roundNumber(toFiniteNumber(it.descuento, 0), 2)));
     const hasSubtotal = it.subtotal !== undefined && it.subtotal !== null && it.subtotal !== '' && Number.isFinite(Number(it.subtotal));
     const subtotal = hasSubtotal
       ? Math.max(0, roundNumber(Number(it.subtotal), decimals))
-      : Math.max(0, roundNumber(brutoLinea - descuentoLinea, decimals));
+      : Math.max(0, roundNumber(cantidad * valorUnitario * (1 - descPct / 100), decimals));
     return {
       ...it,
       cantidad,
       valorUnitario,
-      descuento: descuentoLinea,
+      descuento: descPct,
       subtotal
     };
   });
 
   const subtotalItems = roundNumber(prepared.reduce((acc, it) => acc + it.subtotal, 0), decimals);
-  const descGlobalAplicado = subtotalItems > 0
-    ? Math.min(subtotalItems, Math.max(0, roundNumber(toFiniteNumber(descuentoGlobal, 0), decimals)))
+  const descuentoGlobalPct = Math.min(100, Math.max(0, roundNumber(toFiniteNumber(descuentoGlobal, 0), 2)));
+  const descuentoGlobalMonto = subtotalItems > 0
+    ? Math.min(subtotalItems, Math.max(0, roundNumber(subtotalItems * (descuentoGlobalPct / 100), decimals)))
     : 0;
 
   const step = Math.pow(10, -decimals);
-  let remainingDesc = descGlobalAplicado;
+  let remainingDesc = descuentoGlobalMonto;
   let maxIdx = 0;
   let maxSub = -1;
 
@@ -192,7 +192,7 @@ export function computeDocumentTotals(items, { tipoDocumento = 'boleta', descuen
       maxIdx = idx;
     }
     const share = subtotalItems > 0
-      ? roundNumber((it.subtotal / subtotalItems) * descGlobalAplicado, decimals)
+      ? roundNumber((it.subtotal / subtotalItems) * descuentoGlobalMonto, decimals)
       : 0;
     const clampedShare = Math.min(it.subtotal, share);
     remainingDesc = roundNumber(remainingDesc - clampedShare, decimals);
@@ -207,17 +207,22 @@ export function computeDocumentTotals(items, { tipoDocumento = 'boleta', descuen
     target._globalShare = Math.min(target.subtotal, Math.max(0, roundNumber(target._globalShare + remainingDesc, decimals)));
   }
 
-  const baseTotal = Math.max(0, roundNumber(subtotalItems - descGlobalAplicado, decimals));
+  const baseTotal = Math.max(0, roundNumber(subtotalItems - descuentoGlobalMonto, decimals));
+
+  const combinePct = (linePct) => (
+    descuentoGlobalPct > 0
+      ? roundNumber((1 - (1 - linePct / 100) * (1 - descuentoGlobalPct / 100)) * 100, 2)
+      : linePct
+  );
 
   if (!isFactura) {
     const itemsFinal = afterGlobal.map((it) => {
       const totalLinea = Math.max(0, roundNumber(it.subtotal - it._globalShare, decimals));
-      const descuentoTotal = roundNumber(it.descuento + it._globalShare, decimals);
       const { _globalShare, ...rest } = it;
       return {
         ...rest,
         tipoDocumento: 'boleta',
-        descuento: descuentoTotal,
+        descuento: combinePct(it.descuento),
         neto: 0,
         iva: 0,
         total: totalLinea
@@ -227,7 +232,8 @@ export function computeDocumentTotals(items, { tipoDocumento = 'boleta', descuen
     return {
       tipoDocumento: 'boleta',
       subtotalItems,
-      descuentoGlobal: descGlobalAplicado,
+      descuentoGlobalPct,
+      descuentoGlobalMonto,
       neto: 0,
       iva: 0,
       total: baseTotal,
@@ -246,12 +252,11 @@ export function computeDocumentTotals(items, { tipoDocumento = 'boleta', descuen
     const ivaLinea = roundNumber(netoLinea * 0.19, decimals);
     sumNetoItems = roundNumber(sumNetoItems + netoLinea, decimals);
     sumIvaItems = roundNumber(sumIvaItems + ivaLinea, decimals);
-    const descuentoTotal = roundNumber(it.descuento + it._globalShare, decimals);
     const { _globalShare, ...rest } = it;
     return {
       ...rest,
       tipoDocumento: 'factura',
-      descuento: descuentoTotal,
+      descuento: combinePct(it.descuento),
       neto: netoLinea,
       iva: ivaLinea,
       total: roundNumber(netoLinea + ivaLinea, decimals)
@@ -273,7 +278,8 @@ export function computeDocumentTotals(items, { tipoDocumento = 'boleta', descuen
   return {
     tipoDocumento: 'factura',
     subtotalItems,
-    descuentoGlobal: descGlobalAplicado,
+    descuentoGlobalPct,
+    descuentoGlobalMonto,
     neto: netoTotal,
     iva: ivaTotal,
     total: grandTotal,
@@ -510,7 +516,7 @@ export function exportProjectToCSV(project, settings) {
   rows.push([]);
 
   rows.push(['DETALLE DE GASTOS']);
-  rows.push(['Fecha', 'Tipo Doc', 'Material', 'Cantidad', 'Unidad', 'Valor Unitario', 'Descuento', 'Neto', 'IVA (19%)', 'Total', 'Comercio / Nota', 'Origen']);
+  rows.push(['Fecha', 'Tipo Doc', 'Material', 'Cantidad', 'Unidad', 'Valor Unitario', 'Descuento (%)', 'Neto', 'IVA (19%)', 'Total', 'Comercio / Nota', 'Origen']);
   const sortedGastos = [...project.gastos].sort((a, b) => b.fecha.localeCompare(a.fecha));
   for (const g of sortedGastos) {
     const isFactura = g.tipoDocumento === 'factura';
@@ -521,7 +527,7 @@ export function exportProjectToCSV(project, settings) {
       g.cantidad,
       g.unidad,
       g.valorUnitario,
-      g.descuento || 0,
+      g.descuento > 0 ? `${g.descuento}%` : '0%',
       isFactura ? g.neto : '',
       isFactura ? g.iva : '',
       g.total,
