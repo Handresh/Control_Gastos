@@ -413,7 +413,7 @@
             <input id="gastoUnitario" class="input tabular" type="text" inputmode="decimal" required placeholder="Ej: 2.000">
           </div>
           <div class="field">
-            <label for="gastoDescuento">Descuento</label>
+            <label for="gastoDescuento">Descuento (%)</label>
             <input id="gastoDescuento" class="input tabular" type="text" inputmode="decimal" value="0" placeholder="0">
           </div>
           <div class="field">
@@ -551,7 +551,7 @@
         </div>
 
         <div class="field">
-          <label for="scanDescuentoGlobal">Descuento global del documento</label>
+          <label for="scanDescuentoGlobal">Descuento global (%)</label>
           <input id="scanDescuentoGlobal" class="input tabular" type="text" inputmode="decimal" value="0" placeholder="0">
         </div>
 
@@ -571,7 +571,7 @@
             <span id="scanSubtotalVal" class="tabular">$0</span>
           </div>
           <div id="scanRowDescuento" class="tax-row hidden">
-            <span>Descuento global</span>
+            <span id="scanDescuentoLabel">Descuento global</span>
             <span id="scanDescuentoVal" class="tabular">-$0</span>
           </div>
           <div id="scanRowNeto" class="tax-row hidden">
