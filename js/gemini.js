@@ -26,7 +26,7 @@ const RECEIPT_SCHEMA = {
     },
     descuentoGlobal: {
       type: 'STRING',
-      description: 'Monto de descuento global aplicado al pie del documento en pesos chilenos (ej. "2.500" o "0" si no existe). En factura debe ser el descuento neto.'
+      description: 'Porcentaje de descuento global al pie del documento entre 0 y 100 (ej. "10" para 10%, o "0" si no existe). Si aparece en pesos, conviértelo a porcentaje del subtotal.'
     },
     items: {
       type: 'ARRAY',
@@ -52,11 +52,11 @@ const RECEIPT_SCHEMA = {
           },
           descuento: {
             type: 'STRING',
-            description: 'Descuento en pesos chilenos aplicado a esta línea específica ("0" si no tiene). Si aparece como %, calcula el monto en CLP.'
+            description: 'Porcentaje de descuento aplicado a esta línea específica entre 0 y 100 (ej. "30" si dice 30%, o "0" si no tiene). Si aparece en pesos, conviértelo a porcentaje.'
           },
           total: {
             type: 'STRING',
-            description: 'Subtotal de la línea en CLP ya descontado el descuento de línea (cantidad × valorUnitario - descuento). En factura es el subtotal NETO. El punto separa miles, NO decimales.'
+            description: 'Subtotal de la línea en CLP ya descontado el descuento de línea (cantidad × valorUnitario × (1 - descuento/100)). En factura es el subtotal NETO. El punto separa miles, NO decimales.'
           }
         },
         required: ['nombre', 'cantidad', 'unidad', 'valorUnitario', 'descuento', 'total']
@@ -146,9 +146,10 @@ export async function analyzeReceiptWithGemini(apiKey, base64Data, mimeType = 'i
     'Reglas para Factura vs Boleta:',
     '- Si es FACTURA: extrae el valorUnitario, descuento y total de cada ítem en valor NETO (sin IVA), tal como aparecen en las columnas de detalle de la factura. No sumes el 19% en cada ítem (la app calculará el IVA 19% aparte).',
     '- Si es BOLETA: usa los precios finales con IVA incluido tal como figuran en la boleta.',
-    'Reglas para Descuentos:',
-    '- Si un ítem tiene un descuento en su línea (por columna Desc./% o una línea de descuento justo debajo del producto), pon ese monto positivo en "descuento" (en CLP) y asegúrate de que "total" sea el subtotal ya descontado de esa línea (cantidad × valorUnitario - descuento).',
-    '- Si hay un descuento global al final del documento (sobre el subtotal general), pon ese monto positivo en "descuentoGlobal" (en Neto si es factura) y NO lo repitas en los ítems.',
+    'Reglas para Descuentos (siempre en PORCENTAJE 0-100):',
+    '- Si un ítem tiene un descuento en su línea (ej. columna % Desc. = "30" o "30%"), pon el porcentaje numérico en "descuento" (ej. "30") y asegúrate de que "total" sea el subtotal ya descontado de esa línea.',
+    '- Si el descuento de una línea figura en pesos (ej. -$1.500), conviértelo al porcentaje correspondiente (descuento / (cantidad × valorUnitario) × 100).',
+    '- Si hay un descuento global al final del documento, pon el porcentaje en "descuentoGlobal" (ej. "10") y NO lo repitas en los ítems.',
     '- Si no hay descuento, devuelve "0".',
     'Otras reglas:',
     '1. Si la cantidad no aparece explícita, asume "1".',
@@ -211,8 +212,10 @@ export async function analyzeReceiptWithGemini(apiKey, base64Data, mimeType = 'i
   }
 
   const tipoDocumento = parsed.tipoDocumento === 'factura' ? 'factura' : 'boleta';
-  const parsedDescGlobal = parseLocalizedNumber(parsed.descuentoGlobal, { isMoney: true });
-  const descuentoGlobal = Number.isFinite(parsedDescGlobal) && parsedDescGlobal > 0 ? Math.round(parsedDescGlobal) : 0;
+  const parsedDescGlobal = parseLocalizedNumber(parsed.descuentoGlobal, { isMoney: false });
+  const descuentoGlobal = Number.isFinite(parsedDescGlobal) && parsedDescGlobal > 0
+    ? Math.min(100, Math.round(parsedDescGlobal * 100) / 100)
+    : 0;
 
   const items = Array.isArray(parsed.items) ? parsed.items : [];
   const cleanItems = items
@@ -221,21 +224,31 @@ export async function analyzeReceiptWithGemini(apiKey, base64Data, mimeType = 'i
       let cantidad = parseLocalizedNumber(it.cantidad, { isMoney: false });
       if (!Number.isFinite(cantidad) || cantidad <= 0) cantidad = 1;
 
-      const parsedDesc = parseLocalizedNumber(it.descuento, { isMoney: true });
-      const descuento = Number.isFinite(parsedDesc) && parsedDesc > 0 ? Math.round(parsedDesc) : 0;
-
-      let subtotal = parseLocalizedNumber(it.total, { isMoney: true });
       let valorUnitario = parseLocalizedNumber(it.valorUnitario, { isMoney: true });
+      let subtotal = parseLocalizedNumber(it.total, { isMoney: true });
+
+      const parsedDesc = parseLocalizedNumber(it.descuento, { isMoney: false });
+      let descuento = Number.isFinite(parsedDesc) && parsedDesc > 0 ? parsedDesc : 0;
+
+      // Resguardo: si vino un monto en pesos (>100) en lugar de porcentaje, convertir a %
+      const bruto = Number.isFinite(valorUnitario) ? cantidad * valorUnitario : 0;
+      if (descuento > 100 && bruto > 0) {
+        descuento = (descuento / bruto) * 100;
+      }
+      descuento = Math.min(100, Math.max(0, Math.round(descuento * 100) / 100));
 
       if (!Number.isFinite(subtotal) && Number.isFinite(valorUnitario)) {
-        subtotal = Math.max(0, Math.round(cantidad * valorUnitario - descuento));
+        subtotal = Math.max(0, Math.round(cantidad * valorUnitario * (1 - descuento / 100)));
       } else if (!Number.isFinite(valorUnitario) && Number.isFinite(subtotal)) {
-        valorUnitario = Math.round(((subtotal + descuento) / cantidad) * 100) / 100;
+        const factor = 1 - descuento / 100;
+        valorUnitario = factor > 0
+          ? Math.round((subtotal / (cantidad * factor)) * 100) / 100
+          : 0;
       } else if (!Number.isFinite(subtotal) && !Number.isFinite(valorUnitario)) {
         subtotal = 0;
         valorUnitario = 0;
       } else if (subtotal === 0 && valorUnitario > 0) {
-        subtotal = Math.max(0, Math.round(cantidad * valorUnitario - descuento));
+        subtotal = Math.max(0, Math.round(cantidad * valorUnitario * (1 - descuento / 100)));
       }
 
       return {
