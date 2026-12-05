@@ -7,6 +7,7 @@ import {
   roundNumber,
   parseLocalizedNumber,
   formatNumberEsCL,
+  computeDocumentTotals,
   loadState,
   getActiveProject,
   getProjectSummary,
@@ -127,14 +128,24 @@ const el = {
   formGasto: document.getElementById('formGasto'),
   gastoId: document.getElementById('gastoId'),
   gastoBoletaId: document.getElementById('gastoBoletaId'),
+  gastoTipoDocumento: document.getElementById('gastoTipoDocumento'),
+  btnGastoBoleta: document.getElementById('btnGastoBoleta'),
+  btnGastoFactura: document.getElementById('btnGastoFactura'),
   gastoNombre: document.getElementById('gastoNombre'),
   materialSuggestions: document.getElementById('materialSuggestions'),
   gastoCantidad: document.getElementById('gastoCantidad'),
   gastoUnidad: document.getElementById('gastoUnidad'),
   gastoCustomUnitWrap: document.getElementById('gastoCustomUnitWrap'),
   gastoCustomUnit: document.getElementById('gastoCustomUnit'),
+  gastoUnitarioLabel: document.getElementById('gastoUnitarioLabel'),
   gastoUnitario: document.getElementById('gastoUnitario'),
+  gastoDescuento: document.getElementById('gastoDescuento'),
+  gastoTotalLabel: document.getElementById('gastoTotalLabel'),
   gastoTotal: document.getElementById('gastoTotal'),
+  gastoFacturaBreakdown: document.getElementById('gastoFacturaBreakdown'),
+  gastoFacturaNeto: document.getElementById('gastoFacturaNeto'),
+  gastoFacturaIva: document.getElementById('gastoFacturaIva'),
+  gastoFacturaTotal: document.getElementById('gastoFacturaTotal'),
   gastoFecha: document.getElementById('gastoFecha'),
   gastoComercio: document.getElementById('gastoComercio'),
 
@@ -151,10 +162,24 @@ const el = {
   scanPreviewImg: document.getElementById('scanPreviewImg'),
   scanDetectedInfo: document.getElementById('scanDetectedInfo'),
   btnScanAnother: document.getElementById('btnScanAnother'),
+  scanTipoDocumento: document.getElementById('scanTipoDocumento'),
+  btnScanBoleta: document.getElementById('btnScanBoleta'),
+  btnScanFactura: document.getElementById('btnScanFactura'),
+  scanDocHint: document.getElementById('scanDocHint'),
   scanFecha: document.getElementById('scanFecha'),
   scanComercio: document.getElementById('scanComercio'),
+  scanDescuentoGlobal: document.getElementById('scanDescuentoGlobal'),
   btnScanAddItem: document.getElementById('btnScanAddItem'),
   scanItemsContainer: document.getElementById('scanItemsContainer'),
+  scanRowSubtotal: document.getElementById('scanRowSubtotal'),
+  scanSubtotalVal: document.getElementById('scanSubtotalVal'),
+  scanRowDescuento: document.getElementById('scanRowDescuento'),
+  scanDescuentoVal: document.getElementById('scanDescuentoVal'),
+  scanRowNeto: document.getElementById('scanRowNeto'),
+  scanNetoVal: document.getElementById('scanNetoVal'),
+  scanRowIva: document.getElementById('scanRowIva'),
+  scanIvaVal: document.getElementById('scanIvaVal'),
+  scanGrandTotalLabel: document.getElementById('scanGrandTotalLabel'),
   scanGrandTotal: document.getElementById('scanGrandTotal'),
   btnScanSaveAll: document.getElementById('btnScanSaveAll'),
 
@@ -306,18 +331,25 @@ function renderResumen() {
     }
     const g = m.data;
     const hasReceipt = Boolean(g.boletaId);
+    const isFactura = g.tipoDocumento === 'factura';
+    const docBadgeClass = isFactura ? 'badge-factura' : (hasReceipt ? 'badge-ai' : 'badge-manual');
+    const docLabel = isFactura
+      ? (hasReceipt ? `${ICONS.image} Factura` : 'Factura')
+      : (hasReceipt ? `${ICONS.image} Boleta` : 'Manual');
     return `
-      <article class="item-card ${hasReceipt ? 'has-receipt' : ''}" ${hasReceipt ? `data-view-receipt="${escapeHtml(g.boletaId)}" data-gasto-id="${escapeHtml(g.id)}" title="Toca para ver la foto de la boleta"` : ''}>
+      <article class="item-card ${hasReceipt ? 'has-receipt' : ''}" ${hasReceipt ? `data-view-receipt="${escapeHtml(g.boletaId)}" data-gasto-id="${escapeHtml(g.id)}" title="Toca para ver la foto del documento"` : ''}>
         <div class="item-top">
           <div class="item-title">${escapeHtml(g.nombre)}</div>
           <div class="item-amount gasto">-${formatMoney(g.total, s)}</div>
         </div>
         <div class="item-meta">
-          <span class="badge ${hasReceipt ? 'badge-ai' : 'badge-manual'}">${hasReceipt ? `${ICONS.image} Boleta` : 'Manual'}</span>
-          <span>${g.cantidad} ${escapeHtml(g.unidad)} × ${formatMoney(g.valorUnitario, s)}</span>
+          <span class="badge ${docBadgeClass}">${docLabel}</span>
+          <span>${g.cantidad} ${escapeHtml(g.unidad)} × ${formatMoney(g.valorUnitario, s)}${isFactura ? ' (Neto)' : ''}</span>
+          ${g.descuento > 0 ? `<span>· Desc: -${formatMoney(g.descuento, s)}</span>` : ''}
           <span class="meta-inline">${ICONS.calendar} ${formatDateDisplay(g.fecha)}</span>
           ${g.comercio ? `<span class="meta-inline">${ICONS.store} ${escapeHtml(g.comercio)}</span>` : ''}
         </div>
+        ${isFactura ? `<div class="item-tax-line">Neto: ${formatMoney(g.neto, s)} · IVA (19%): ${formatMoney(g.iva, s)} · Total: ${formatMoney(g.total, s)}</div>` : ''}
       </article>
     `;
   }).join('');
@@ -376,19 +408,26 @@ function renderGastos() {
 
   el.gastosList.innerHTML = filtered.map((g) => {
     const hasReceipt = Boolean(g.boletaId);
+    const isFactura = g.tipoDocumento === 'factura';
+    const docBadgeClass = isFactura ? 'badge-factura' : (hasReceipt ? 'badge-ai' : 'badge-manual');
+    const docLabel = isFactura
+      ? (hasReceipt ? `${ICONS.image} Ver factura` : 'Factura')
+      : (hasReceipt ? `${ICONS.image} Ver boleta` : 'Manual');
     return `
-    <article class="item-card ${hasReceipt ? 'has-receipt' : ''}" ${hasReceipt ? `data-view-receipt="${escapeHtml(g.boletaId)}" data-gasto-id="${escapeHtml(g.id)}" title="Toca para ver la foto de la boleta"` : ''}>
+    <article class="item-card ${hasReceipt ? 'has-receipt' : ''}" ${hasReceipt ? `data-view-receipt="${escapeHtml(g.boletaId)}" data-gasto-id="${escapeHtml(g.id)}" title="Toca para ver la foto del documento"` : ''}>
       <div class="item-top">
         <div class="item-title">${escapeHtml(g.nombre)}</div>
         <div class="item-amount gasto">${formatMoney(g.total, s)}</div>
       </div>
       <div class="item-meta">
         <span><strong>${g.cantidad}</strong> ${escapeHtml(g.unidad)}</span>
-        <span>· P. Unit: ${formatMoney(g.valorUnitario, s)}</span>
+        <span>· P. Unit${isFactura ? ' Neto' : ''}: ${formatMoney(g.valorUnitario, s)}</span>
+        ${g.descuento > 0 ? `<span>· Desc: -${formatMoney(g.descuento, s)}</span>` : ''}
         <span class="meta-inline">· ${ICONS.calendar} ${formatDateDisplay(g.fecha)}</span>
       </div>
+      ${isFactura ? `<div class="item-tax-line">Neto: ${formatMoney(g.neto, s)} · IVA (19%): ${formatMoney(g.iva, s)} · Total: ${formatMoney(g.total, s)}</div>` : ''}
       <div class="item-meta">
-        <span class="badge ${hasReceipt ? 'badge-ai' : 'badge-manual'}">${hasReceipt ? `${ICONS.image} Ver boleta` : 'Manual'}</span>
+        <span class="badge ${docBadgeClass}">${docLabel}</span>
         ${g.comercio ? `<span class="meta-inline">${ICONS.store} ${escapeHtml(g.comercio)}</span>` : ''}
       </div>
       <div class="item-actions">
@@ -607,10 +646,35 @@ function toggleCustomUnitVisibility() {
   el.gastoCustomUnit.required = isCustom;
 }
 
+function setGastoDocType(docType) {
+  const isFactura = docType === 'factura';
+  el.gastoTipoDocumento.value = isFactura ? 'factura' : 'boleta';
+  el.btnGastoBoleta.classList.toggle('active', !isFactura);
+  el.btnGastoFactura.classList.toggle('active', isFactura);
+  el.gastoUnitarioLabel.textContent = isFactura ? 'Valor unit. (Neto) *' : 'Valor unitario *';
+  el.gastoTotalLabel.textContent = isFactura ? 'Subtotal Neto *' : 'Total *';
+  el.gastoFacturaBreakdown.classList.toggle('hidden', !isFactura);
+  updateGastoFacturaBreakdown();
+}
+
+function updateGastoFacturaBreakdown() {
+  if (el.gastoTipoDocumento.value !== 'factura') return;
+  const dec = state.settings.decimals ?? 0;
+  const s = state.settings;
+  const parsedSubtotal = parseLocalizedNumber(el.gastoTotal.value, { isMoney: true });
+  const neto = Number.isFinite(parsedSubtotal) && parsedSubtotal >= 0 ? roundNumber(parsedSubtotal, dec) : 0;
+  const iva = roundNumber(neto * 0.19, dec);
+  const total = roundNumber(neto + iva, dec);
+  el.gastoFacturaNeto.textContent = formatMoney(neto, s);
+  el.gastoFacturaIva.textContent = formatMoney(iva, s);
+  el.gastoFacturaTotal.textContent = formatMoney(total, s);
+}
+
 function openGastoModal(gasto = null) {
   const project = getActiveProject(state);
   const suggestions = getMaterialSuggestions(project);
   const dec = state.settings.decimals ?? 0;
+  const isFactura = gasto?.tipoDocumento === 'factura';
   el.materialSuggestions.innerHTML = suggestions.map((name) => `<option value="${escapeHtml(name)}">`).join('');
 
   el.modalGastoTitle.textContent = gasto ? 'Editar Gasto' : 'Nuevo Gasto de Material';
@@ -624,10 +688,16 @@ function openGastoModal(gasto = null) {
   toggleCustomUnitVisibility();
 
   el.gastoUnitario.value = gasto ? formatNumberEsCL(gasto.valorUnitario, 2, dec) : '';
-  el.gastoTotal.value = gasto ? formatNumberEsCL(gasto.total, dec, dec) : '';
+  el.gastoDescuento.value = gasto ? formatNumberEsCL(gasto.descuento || 0, dec, dec) : '0';
+
+  const editableSubtotal = gasto
+    ? (isFactura ? (gasto.neto > 0 ? gasto.neto : roundNumber(gasto.total / 1.19, dec)) : gasto.total)
+    : '';
+  el.gastoTotal.value = gasto ? formatNumberEsCL(editableSubtotal, dec, dec) : '';
   el.gastoFecha.value = gasto ? gasto.fecha : getTodayISO();
   el.gastoComercio.value = gasto ? (gasto.comercio || '') : '';
 
+  setGastoDocType(isFactura ? 'factura' : 'boleta');
   openModal(el.modalGasto);
   setTimeout(() => el.gastoNombre.focus(), 80);
 }
@@ -635,22 +705,42 @@ function openGastoModal(gasto = null) {
 function syncGastoTotalFromUnit() {
   const qty = parseLocalizedNumber(el.gastoCantidad.value, { isMoney: false });
   const unit = parseLocalizedNumber(el.gastoUnitario.value, { isMoney: true });
+  const parsedDesc = parseLocalizedNumber(el.gastoDescuento.value, { isMoney: true });
+  const desc = Number.isFinite(parsedDesc) && parsedDesc > 0 ? parsedDesc : 0;
   const dec = state.settings.decimals ?? 0;
   if (Number.isFinite(unit) && Number.isFinite(qty) && qty > 0) {
-    el.gastoTotal.value = formatNumberEsCL(roundNumber(qty * unit, dec), dec, dec);
+    const lineSubtotal = Math.max(0, roundNumber(qty * unit - desc, dec));
+    el.gastoTotal.value = formatNumberEsCL(lineSubtotal, dec, dec);
   }
+  updateGastoFacturaBreakdown();
 }
 
 function syncGastoUnitFromTotal() {
   const qty = parseLocalizedNumber(el.gastoCantidad.value, { isMoney: false });
   const total = parseLocalizedNumber(el.gastoTotal.value, { isMoney: true });
+  const parsedDesc = parseLocalizedNumber(el.gastoDescuento.value, { isMoney: true });
+  const desc = Number.isFinite(parsedDesc) && parsedDesc > 0 ? parsedDesc : 0;
   const dec = state.settings.decimals ?? 0;
   if (Number.isFinite(total) && Number.isFinite(qty) && qty > 0) {
-    el.gastoUnitario.value = formatNumberEsCL(roundNumber(total / qty, 2), 2, dec);
+    el.gastoUnitario.value = formatNumberEsCL(roundNumber((total + desc) / qty, 2), 2, dec);
   }
+  updateGastoFacturaBreakdown();
 }
 
 // --- Modal Escanear Boleta ---
+function setScanDocType(docType) {
+  const isFactura = docType === 'factura';
+  el.scanTipoDocumento.value = isFactura ? 'factura' : 'boleta';
+  el.btnScanBoleta.classList.toggle('active', !isFactura);
+  el.btnScanFactura.classList.toggle('active', isFactura);
+  el.scanDocHint.classList.toggle('hidden', !isFactura);
+  if (scanDraftItems.length > 0) {
+    renderScanDraftItems();
+  } else {
+    updateScanTotals();
+  }
+}
+
 function resetScanModal() {
   const hasKey = Boolean((state.settings.geminiApiKey || '').trim());
   el.scanNoKeyWarning.classList.toggle('hidden', hasKey);
@@ -661,8 +751,10 @@ function resetScanModal() {
   el.scanReviewStep.classList.add('hidden');
   el.scanCameraInput.value = '';
   el.scanGalleryInput.value = '';
+  el.scanDescuentoGlobal.value = '0';
   scanDraftItems = [];
   currentScanPreviewUrl = '';
+  setScanDocType('boleta');
 }
 
 function openScanModal() {
@@ -679,11 +771,13 @@ function setReceiptZoom(zoomed) {
 
 async function openReceiptViewer(mediaId, recordData = null, directDataUrl = null) {
   const isAbono = Boolean(recordData && !recordData.nombre);
+  const isFactura = !isAbono && recordData?.tipoDocumento === 'factura';
   el.receiptViewerTitle.textContent = recordData?.nombre
     ? recordData.nombre
-    : (recordData?.descripcion || (isAbono ? 'Comprobante de transferencia' : 'Boleta del material'));
+    : (recordData?.descripcion || (isAbono ? 'Comprobante de transferencia' : (isFactura ? 'Factura del material' : 'Boleta del material')));
   const metaParts = [];
   if (recordData?.comercio) metaParts.push(recordData.comercio);
+  if (isFactura) metaParts.push('Factura');
   if (isAbono && recordData?.metodo === 'transferencia') metaParts.push('Transferencia');
   if (recordData?.fecha) metaParts.push(formatDateDisplay(recordData.fecha));
   el.receiptViewerSubtitle.textContent = metaParts.join(' · ') || 'Comprobante guardado';
@@ -723,7 +817,8 @@ async function openReceiptViewer(mediaId, recordData = null, directDataUrl = nul
   el.receiptViewerImg.src = dataUrl;
   el.btnReceiptDownload.href = dataUrl;
   const safeDate = recordData?.fecha || recordMeta?.fecha || getTodayISO();
-  el.btnReceiptDownload.download = isAbono ? `comprobante_${safeDate}.jpg` : `boleta_${safeDate}.jpg`;
+  const prefix = isAbono ? 'comprobante' : (isFactura ? 'factura' : 'boleta');
+  el.btnReceiptDownload.download = `${prefix}_${safeDate}.jpg`;
 
   el.receiptViewerImgWrap.classList.remove('hidden');
   el.btnReceiptZoom.classList.remove('hidden');
@@ -763,16 +858,19 @@ async function handleReceiptFileSelected(file) {
     currentScanPreviewUrl = previewUrl;
     const result = await analyzeReceiptWithGemini(apiKey, base64Data, mimeType);
 
+    const dec = state.settings.decimals ?? 0;
     el.scanPreviewImg.src = previewUrl;
     el.scanFecha.value = result.fecha || getTodayISO();
     const comercioText = [result.comercio, result.numeroBoleta ? `#${result.numeroBoleta}` : '']
       .filter(Boolean)
       .join(' ');
     el.scanComercio.value = comercioText;
-    el.scanDetectedInfo.textContent = `${result.items.length} ítem(s) detectado(s)`;
+    el.scanDescuentoGlobal.value = formatNumberEsCL(result.descuentoGlobal || 0, dec, dec);
+    const docLabel = result.tipoDocumento === 'factura' ? 'Factura' : 'Boleta';
+    el.scanDetectedInfo.textContent = `${docLabel} · ${result.items.length} ítem(s) detectado(s)`;
 
     scanDraftItems = result.items.map((it) => ({ ...it }));
-    renderScanDraftItems();
+    setScanDocType(result.tipoDocumento);
 
     el.scanLoadingStep.classList.add('hidden');
     el.scanReviewStep.classList.remove('hidden');
@@ -786,6 +884,7 @@ async function handleReceiptFileSelected(file) {
 
 function renderScanDraftItems() {
   const dec = state.settings.decimals ?? 0;
+  const isFactura = el.scanTipoDocumento.value === 'factura';
   el.scanItemsContainer.innerHTML = scanDraftItems.map((item, idx) => {
     const unitOptions = [...COMMON_UNITS];
     if (item.unidad && !unitOptions.includes(item.unidad)) {
@@ -797,7 +896,7 @@ function renderScanDraftItems() {
           <input class="input" data-field="nombre" type="text" value="${escapeHtml(item.nombre)}" placeholder="Nombre del material" aria-label="Nombre del material">
           <button class="btn btn-danger btn-sm" data-remove-scan-item="${idx}" type="button" title="Quitar ítem" aria-label="Quitar ítem">${ICONS.close}</button>
         </div>
-        <div class="scan-row-nums">
+        <div class="scan-row-nums-5">
           <div>
             <label>Cant.</label>
             <input class="input tabular" data-field="cantidad" type="text" inputmode="decimal" value="${formatNumberEsCL(item.cantidad, 3)}">
@@ -809,24 +908,54 @@ function renderScanDraftItems() {
             </select>
           </div>
           <div>
-            <label>V. Unit.</label>
+            <label>${isFactura ? 'P. Unit Neto' : 'V. Unit.'}</label>
             <input class="input tabular" data-field="valorUnitario" type="text" inputmode="decimal" value="${formatNumberEsCL(roundNumber(item.valorUnitario, 2), 2, dec)}">
           </div>
           <div>
-            <label>Total</label>
-            <input class="input tabular" data-field="total" type="text" inputmode="decimal" value="${formatNumberEsCL(roundNumber(item.total, dec), dec, dec)}">
+            <label>Desc.</label>
+            <input class="input tabular" data-field="descuento" type="text" inputmode="decimal" value="${formatNumberEsCL(roundNumber(item.descuento || 0, dec), dec, dec)}">
+          </div>
+          <div>
+            <label>${isFactura ? 'Subt. Neto' : 'Subtotal'}</label>
+            <input class="input tabular" data-field="subtotal" type="text" inputmode="decimal" value="${formatNumberEsCL(roundNumber(item.subtotal, dec), dec, dec)}">
           </div>
         </div>
       </div>
     `;
   }).join('');
 
-  updateScanGrandTotal();
+  updateScanTotals();
 }
 
-function updateScanGrandTotal() {
-  const sum = scanDraftItems.reduce((acc, it) => acc + toFiniteNumber(it.total, 0), 0);
-  el.scanGrandTotal.textContent = formatMoney(sum, state.settings);
+function updateScanTotals() {
+  const dec = state.settings.decimals ?? 0;
+  const s = state.settings;
+  const tipoDocumento = el.scanTipoDocumento.value === 'factura' ? 'factura' : 'boleta';
+  const isFactura = tipoDocumento === 'factura';
+  const parsedDescGlobal = parseLocalizedNumber(el.scanDescuentoGlobal.value, { isMoney: true });
+  const descuentoGlobal = Number.isFinite(parsedDescGlobal) && parsedDescGlobal > 0 ? parsedDescGlobal : 0;
+
+  const summary = computeDocumentTotals(scanDraftItems, {
+    tipoDocumento,
+    descuentoGlobal,
+    decimals: dec
+  });
+
+  const hasGlobalDesc = summary.descuentoGlobal > 0;
+  el.scanRowSubtotal.classList.toggle('hidden', !hasGlobalDesc);
+  el.scanRowDescuento.classList.toggle('hidden', !hasGlobalDesc);
+  el.scanSubtotalVal.textContent = formatMoney(summary.subtotalItems, s);
+  el.scanDescuentoVal.textContent = `-${formatMoney(summary.descuentoGlobal, s)}`;
+
+  el.scanRowNeto.classList.toggle('hidden', !isFactura);
+  el.scanRowIva.classList.toggle('hidden', !isFactura);
+  el.scanNetoVal.textContent = formatMoney(summary.neto, s);
+  el.scanIvaVal.textContent = formatMoney(summary.iva, s);
+
+  el.scanGrandTotalLabel.textContent = isFactura
+    ? 'Total factura (Neto + IVA)'
+    : 'Total boleta a registrar';
+  el.scanGrandTotal.textContent = formatMoney(summary.total, s);
 }
 
 // --- Event Listeners ---
@@ -1035,9 +1164,12 @@ function bindEvents() {
   });
 
   // Cálculos dinámicos en modal Gasto
+  el.btnGastoBoleta.addEventListener('click', () => setGastoDocType('boleta'));
+  el.btnGastoFactura.addEventListener('click', () => setGastoDocType('factura'));
   el.gastoUnidad.addEventListener('change', toggleCustomUnitVisibility);
   el.gastoCantidad.addEventListener('input', syncGastoTotalFromUnit);
   el.gastoUnitario.addEventListener('input', syncGastoTotalFromUnit);
+  el.gastoDescuento.addEventListener('input', syncGastoTotalFromUnit);
   el.gastoTotal.addEventListener('input', syncGastoUnitFromTotal);
 
   // Submit Gasto Manual
@@ -1048,6 +1180,7 @@ function bindEvents() {
       alert('Ingresa el nombre del material.');
       return;
     }
+    const tipoDocumento = el.gastoTipoDocumento.value === 'factura' ? 'factura' : 'boleta';
     const parsedQty = parseLocalizedNumber(el.gastoCantidad.value, { isMoney: false });
     const cantidad = Number.isFinite(parsedQty) && parsedQty > 0 ? parsedQty : 1;
     const unidad = el.gastoUnidad.value === '__otra__'
@@ -1055,20 +1188,32 @@ function bindEvents() {
       : el.gastoUnidad.value;
     const parsedUnit = parseLocalizedNumber(el.gastoUnitario.value, { isMoney: true });
     const valorUnitario = Number.isFinite(parsedUnit) && parsedUnit >= 0 ? parsedUnit : 0;
-    const parsedTotal = parseLocalizedNumber(el.gastoTotal.value, { isMoney: true });
+    const parsedDesc = parseLocalizedNumber(el.gastoDescuento.value, { isMoney: true });
+    const descuento = Number.isFinite(parsedDesc) && parsedDesc > 0 ? parsedDesc : 0;
+    const parsedSubtotal = parseLocalizedNumber(el.gastoTotal.value, { isMoney: true });
     const dec = state.settings.decimals ?? 0;
-    const total = Number.isFinite(parsedTotal) && parsedTotal >= 0
-      ? parsedTotal
-      : roundNumber(cantidad * valorUnitario, dec);
+    const subtotal = Number.isFinite(parsedSubtotal) && parsedSubtotal >= 0
+      ? parsedSubtotal
+      : Math.max(0, roundNumber(cantidad * valorUnitario - descuento, dec));
+
+    const calc = computeDocumentTotals(
+      [{ nombre, cantidad, unidad, valorUnitario, descuento, subtotal }],
+      { tipoDocumento, descuentoGlobal: 0, decimals: dec }
+    );
+    const computed = calc.items[0];
 
     upsertGasto(state, {
       id: el.gastoId.value || generateId('ga'),
       boletaId: el.gastoBoletaId.value || '',
-      nombre,
-      cantidad: cantidad > 0 ? cantidad : 1,
-      unidad,
-      valorUnitario,
-      total,
+      nombre: computed.nombre,
+      cantidad: computed.cantidad,
+      unidad: computed.unidad,
+      valorUnitario: computed.valorUnitario,
+      descuento: computed.descuento,
+      tipoDocumento: computed.tipoDocumento,
+      neto: computed.neto,
+      iva: computed.iva,
+      total: computed.total,
       fecha: el.gastoFecha.value || getTodayISO(),
       comercio: el.gastoComercio.value.trim()
     });
@@ -1097,9 +1242,17 @@ function bindEvents() {
     resetScanModal();
   });
 
+  el.btnScanBoleta.addEventListener('click', () => setScanDocType('boleta'));
+  el.btnScanFactura.addEventListener('click', () => setScanDocType('factura'));
+  el.scanDescuentoGlobal.addEventListener('input', updateScanTotals);
+
   el.scanPreviewImg.addEventListener('click', () => {
     if (currentScanPreviewUrl) {
-      openReceiptViewer('', { fecha: el.scanFecha.value, comercio: el.scanComercio.value.trim() }, currentScanPreviewUrl);
+      openReceiptViewer('', {
+        fecha: el.scanFecha.value,
+        comercio: el.scanComercio.value.trim(),
+        tipoDocumento: el.scanTipoDocumento.value
+      }, currentScanPreviewUrl);
     }
   });
 
@@ -1117,7 +1270,8 @@ function bindEvents() {
       cantidad: 1,
       unidad: 'un',
       valorUnitario: 0,
-      total: 0
+      descuento: 0,
+      subtotal: 0
     });
     renderScanDraftItems();
   });
@@ -1148,20 +1302,23 @@ function bindEvents() {
 
     const parsedVal = parseLocalizedNumber(e.target.value, { isMoney: field !== 'cantidad' });
     item[field] = Number.isFinite(parsedVal) ? parsedVal : 0;
+    if (field === 'descuento' && item.descuento < 0) item.descuento = 0;
 
-    if (field === 'cantidad' || field === 'valorUnitario') {
+    if (field === 'cantidad' || field === 'valorUnitario' || field === 'descuento') {
       const qty = item.cantidad > 0 ? item.cantidad : 1;
-      item.total = roundNumber(qty * item.valorUnitario, dec);
-      const totalInput = row.querySelector('[data-field="total"]');
-      if (totalInput) totalInput.value = formatNumberEsCL(item.total, dec, dec);
-    } else if (field === 'total') {
+      const desc = item.descuento > 0 ? item.descuento : 0;
+      item.subtotal = Math.max(0, roundNumber(qty * item.valorUnitario - desc, dec));
+      const subInput = row.querySelector('[data-field="subtotal"]');
+      if (subInput) subInput.value = formatNumberEsCL(item.subtotal, dec, dec);
+    } else if (field === 'subtotal') {
       const qty = item.cantidad > 0 ? item.cantidad : 1;
-      item.valorUnitario = roundNumber(item.total / qty, 2);
+      const desc = item.descuento > 0 ? item.descuento : 0;
+      item.valorUnitario = roundNumber((item.subtotal + desc) / qty, 2);
       const unitInput = row.querySelector('[data-field="valorUnitario"]');
       if (unitInput) unitInput.value = formatNumberEsCL(item.valorUnitario, 2, dec);
     }
 
-    updateScanGrandTotal();
+    updateScanTotals();
   });
 
   el.btnScanSaveAll.addEventListener('click', async () => {
@@ -1171,28 +1328,43 @@ function bindEvents() {
       return;
     }
 
+    const dec = state.settings.decimals ?? 0;
+    const tipoDocumento = el.scanTipoDocumento.value === 'factura' ? 'factura' : 'boleta';
+    const parsedDescGlobal = parseLocalizedNumber(el.scanDescuentoGlobal.value, { isMoney: true });
+    const descuentoGlobal = Number.isFinite(parsedDescGlobal) && parsedDescGlobal > 0 ? parsedDescGlobal : 0;
+
+    const calc = computeDocumentTotals(validItems, {
+      tipoDocumento,
+      descuentoGlobal,
+      decimals: dec
+    });
+
     const fecha = el.scanFecha.value || getTodayISO();
     const comercio = el.scanComercio.value.trim();
     const boletaId = generateId('bol');
 
     if (currentScanPreviewUrl) {
       try {
-        await saveReceiptImage(boletaId, currentScanPreviewUrl, { fecha, comercio });
+        await saveReceiptImage(boletaId, currentScanPreviewUrl, { fecha, comercio, tipoDocumento });
       } catch (err) {
-        console.warn('No se pudo guardar copia de la boleta:', err);
+        console.warn('No se pudo guardar copia del documento:', err);
       }
     }
 
     addMultipleGastos(
       state,
-      validItems.map((it) => ({
+      calc.items.map((it) => ({
         id: generateId('ga'),
         fecha,
         nombre: it.nombre.trim(),
-        cantidad: toFiniteNumber(it.cantidad, 1) || 1,
+        cantidad: it.cantidad,
         unidad: (it.unidad || 'un').trim(),
-        valorUnitario: toFiniteNumber(it.valorUnitario, 0),
-        total: toFiniteNumber(it.total, 0),
+        valorUnitario: it.valorUnitario,
+        descuento: it.descuento,
+        tipoDocumento: it.tipoDocumento,
+        neto: it.neto,
+        iva: it.iva,
+        total: it.total,
         comercio,
         boletaId
       }))
@@ -1200,7 +1372,8 @@ function bindEvents() {
 
     closeModal(el.modalScan);
     renderAll();
-    showToast(`${validItems.length} gasto(s) y foto guardados`);
+    const docWord = tipoDocumento === 'factura' ? 'factura' : 'boleta';
+    showToast(`${calc.items.length} gasto(s) de ${docWord} y foto guardados`);
   });
 
   // Ajustes: API Key
