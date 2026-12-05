@@ -6,10 +6,15 @@ const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models
 const RECEIPT_SCHEMA = {
   type: 'OBJECT',
   properties: {
+    tipoDocumento: {
+      type: 'STRING',
+      enum: ['boleta', 'factura'],
+      description: 'Usa "factura" si es Factura o Factura Electrónica (desglosa Neto + IVA 19%); usa "boleta" si es Boleta, Ticket o Recibo con IVA incluido.'
+    },
     fecha: {
       type: 'STRING',
       nullable: true,
-      description: 'Fecha de compra en formato YYYY-MM-DD si aparece en la boleta, o null si no es legible.'
+      description: 'Fecha de compra en formato YYYY-MM-DD si aparece en el documento, o null si no es legible.'
     },
     comercio: {
       type: 'STRING',
@@ -17,7 +22,11 @@ const RECEIPT_SCHEMA = {
     },
     numeroBoleta: {
       type: 'STRING',
-      description: 'Número de boleta o factura si aparece, o cadena vacía.'
+      description: 'Número de boleta o folio de factura si aparece, o cadena vacía.'
+    },
+    descuentoGlobal: {
+      type: 'STRING',
+      description: 'Monto de descuento global aplicado al pie del documento en pesos chilenos (ej. "2.500" o "0" si no existe). En factura debe ser el descuento neto.'
     },
     items: {
       type: 'ARRAY',
@@ -39,18 +48,22 @@ const RECEIPT_SCHEMA = {
           },
           valorUnitario: {
             type: 'STRING',
-            description: 'Precio unitario en pesos chilenos tal como aparece (ej. "2.000" o "2000", "15.990"). El punto separa miles, NO decimales.'
+            description: 'Precio unitario en CLP antes de descuento de línea. En boleta: con IVA incluido. En factura: valor NETO (sin IVA). El punto separa miles, NO decimales.'
+          },
+          descuento: {
+            type: 'STRING',
+            description: 'Descuento en pesos chilenos aplicado a esta línea específica ("0" si no tiene). Si aparece como %, calcula el monto en CLP.'
           },
           total: {
             type: 'STRING',
-            description: 'Total de la línea en pesos chilenos (ej. "4.000" o "4000", "15.990"). El punto separa miles, NO decimales.'
+            description: 'Subtotal de la línea en CLP ya descontado el descuento de línea (cantidad × valorUnitario - descuento). En factura es el subtotal NETO. El punto separa miles, NO decimales.'
           }
         },
-        required: ['nombre', 'cantidad', 'unidad', 'valorUnitario', 'total']
+        required: ['nombre', 'cantidad', 'unidad', 'valorUnitario', 'descuento', 'total']
       }
     }
   },
-  required: ['comercio', 'numeroBoleta', 'items']
+  required: ['tipoDocumento', 'comercio', 'numeroBoleta', 'descuentoGlobal', 'items']
 };
 
 export function compressImageToBase64(file, maxDimension = 1600, quality = 0.82) {
@@ -124,18 +137,24 @@ export async function analyzeReceiptWithGemini(apiKey, base64Data, mimeType = 'i
 
   const prompt = [
     'Analiza esta fotografía de una boleta, recibo o factura chilena de materiales de construcción o ferretería.',
-    'Extrae el comercio, número de boleta (si existe), la fecha de compra (YYYY-MM-DD) y CADA línea de material o producto.',
+    'Primero identifica si el documento es una BOLETA ("boleta") o una FACTURA ("factura"): en Chile las facturas dicen "FACTURA ELECTRÓNICA" y desglosan Neto + IVA 19% + Total al pie.',
+    'Extrae el tipoDocumento, comercio, número/folio, fecha de compra (YYYY-MM-DD), descuentoGlobal (si hay un descuento general al pie) y CADA línea de material.',
     'Reglas muy importantes de formato numérico (Pesos Chilenos CLP):',
     '- Los montos están en Pesos Chilenos (CLP). El punto (.) es SIEMPRE separador de miles, NUNCA separador decimal.',
-    '- Ejemplo: "$2.000" significa dos mil pesos ("2000" o "2.000"), NUNCA lo devuelvas como "2". "$15.990" es quince mil novecientos noventa ("15990"). "$1.200.000" es un millón doscientos mil ("1200000").',
+    '- Ejemplo: "$2.000" significa dos mil pesos ("2000"), NUNCA "2". "$15.990" es "15990". "$1.200.000" es "1200000".',
     '- La coma (,) se usa para decimales en cantidades (ej: "1,5" kg o "2,25" m).',
+    'Reglas para Factura vs Boleta:',
+    '- Si es FACTURA: extrae el valorUnitario, descuento y total de cada ítem en valor NETO (sin IVA), tal como aparecen en las columnas de detalle de la factura. No sumes el 19% en cada ítem (la app calculará el IVA 19% aparte).',
+    '- Si es BOLETA: usa los precios finales con IVA incluido tal como figuran en la boleta.',
+    'Reglas para Descuentos:',
+    '- Si un ítem tiene un descuento en su línea (por columna Desc./% o una línea de descuento justo debajo del producto), pon ese monto positivo en "descuento" (en CLP) y asegúrate de que "total" sea el subtotal ya descontado de esa línea (cantidad × valorUnitario - descuento).',
+    '- Si hay un descuento global al final del documento (sobre el subtotal general), pon ese monto positivo en "descuentoGlobal" (en Neto si es factura) y NO lo repitas en los ítems.',
+    '- Si no hay descuento, devuelve "0".',
     'Otras reglas:',
     '1. Si la cantidad no aparece explícita, asume "1".',
     '2. Normaliza la unidad de medida a una forma corta estándar cuando aplique: un, kg, g, m, m², m³, L, saco, caja, paquete, rollo, plancha, galón, tira, bolsa.',
-    '3. Si solo aparece el total de la línea y la cantidad, calcula valorUnitario = total / cantidad.',
-    '4. Si es una boleta de consumo final con precios con IVA incluido, usa los precios finales tal como figuran en la boleta.',
-    '5. No incluyas líneas de SUBTOTAL, IVA, TOTAL A PAGAR, VUELTO o MEDIO DE PAGO como si fueran materiales.',
-    '6. Limpia códigos internos innecesarios del nombre del material manteniendo las medidas o especificaciones útiles (ej. "Cemento 25kg", "Tubo PVC 110mm").'
+    '3. No incluyas líneas de SUBTOTAL, DESCUENTO, MONTO NETO, IVA, TOTAL A PAGAR, VUELTO o MEDIO DE PAGO como si fueran materiales.',
+    '4. Limpia códigos internos innecesarios del nombre del material manteniendo las medidas o especificaciones útiles (ej. "Cemento 25kg", "Tubo PVC 110mm").'
   ].join('\n');
 
   let response;
@@ -191,6 +210,10 @@ export async function analyzeReceiptWithGemini(apiKey, base64Data, mimeType = 'i
     throw new Error('La respuesta de la IA no tuvo el formato esperado. Intenta fotografiar la boleta nuevamente.');
   }
 
+  const tipoDocumento = parsed.tipoDocumento === 'factura' ? 'factura' : 'boleta';
+  const parsedDescGlobal = parseLocalizedNumber(parsed.descuentoGlobal, { isMoney: true });
+  const descuentoGlobal = Number.isFinite(parsedDescGlobal) && parsedDescGlobal > 0 ? Math.round(parsedDescGlobal) : 0;
+
   const items = Array.isArray(parsed.items) ? parsed.items : [];
   const cleanItems = items
     .filter((it) => it && typeof it.nombre === 'string' && it.nombre.trim().length > 0)
@@ -198,18 +221,21 @@ export async function analyzeReceiptWithGemini(apiKey, base64Data, mimeType = 'i
       let cantidad = parseLocalizedNumber(it.cantidad, { isMoney: false });
       if (!Number.isFinite(cantidad) || cantidad <= 0) cantidad = 1;
 
-      let total = parseLocalizedNumber(it.total, { isMoney: true });
+      const parsedDesc = parseLocalizedNumber(it.descuento, { isMoney: true });
+      const descuento = Number.isFinite(parsedDesc) && parsedDesc > 0 ? Math.round(parsedDesc) : 0;
+
+      let subtotal = parseLocalizedNumber(it.total, { isMoney: true });
       let valorUnitario = parseLocalizedNumber(it.valorUnitario, { isMoney: true });
 
-      if (!Number.isFinite(total) && Number.isFinite(valorUnitario)) {
-        total = Math.round(cantidad * valorUnitario);
-      } else if (!Number.isFinite(valorUnitario) && Number.isFinite(total)) {
-        valorUnitario = Math.round((total / cantidad) * 100) / 100;
-      } else if (!Number.isFinite(total) && !Number.isFinite(valorUnitario)) {
-        total = 0;
+      if (!Number.isFinite(subtotal) && Number.isFinite(valorUnitario)) {
+        subtotal = Math.max(0, Math.round(cantidad * valorUnitario - descuento));
+      } else if (!Number.isFinite(valorUnitario) && Number.isFinite(subtotal)) {
+        valorUnitario = Math.round(((subtotal + descuento) / cantidad) * 100) / 100;
+      } else if (!Number.isFinite(subtotal) && !Number.isFinite(valorUnitario)) {
+        subtotal = 0;
         valorUnitario = 0;
-      } else if (total === 0 && valorUnitario > 0) {
-        total = Math.round(cantidad * valorUnitario);
+      } else if (subtotal === 0 && valorUnitario > 0) {
+        subtotal = Math.max(0, Math.round(cantidad * valorUnitario - descuento));
       }
 
       return {
@@ -217,12 +243,13 @@ export async function analyzeReceiptWithGemini(apiKey, base64Data, mimeType = 'i
         cantidad,
         unidad: typeof it.unidad === 'string' && it.unidad.trim() ? it.unidad.trim() : 'un',
         valorUnitario,
-        total
+        descuento,
+        subtotal
       };
     });
 
   if (cleanItems.length === 0) {
-    throw new Error('No se detectaron ítems de materiales en la boleta. Puedes agregarlos manualmente o tomar otra foto más cerca.');
+    throw new Error('No se detectaron ítems de materiales en el documento. Puedes agregarlos manualmente o tomar otra foto más cerca.');
   }
 
   const validDate = typeof parsed.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.fecha)
@@ -230,9 +257,11 @@ export async function analyzeReceiptWithGemini(apiKey, base64Data, mimeType = 'i
     : null;
 
   return {
+    tipoDocumento,
     fecha: validDate,
     comercio: typeof parsed.comercio === 'string' ? parsed.comercio.trim() : '',
     numeroBoleta: typeof parsed.numeroBoleta === 'string' ? parsed.numeroBoleta.trim() : '',
+    descuentoGlobal,
     items: cleanItems
   };
 }
