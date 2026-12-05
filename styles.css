@@ -543,6 +543,11 @@ body {
   color: var(--text-secondary);
 }
 
+.badge-factura {
+  background: rgba(88, 86, 214, 0.12);
+  color: #4644b8;
+}
+
 .item-actions {
   display: flex;
   justify-content: flex-end;
@@ -627,6 +632,12 @@ body {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
+}
+
+.form-row-3 {
+  display: grid;
+  grid-template-columns: 1fr 0.85fr 1fr;
+  gap: 8px;
 }
 
 .field {
@@ -935,7 +946,20 @@ body {
   gap: 6px;
 }
 
-.scan-row-nums label {
+.scan-row-nums-5 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+@media (min-width: 520px) {
+  .scan-row-nums-5 {
+    grid-template-columns: 0.7fr 0.85fr 1fr 0.9fr 1.05fr;
+  }
+}
+
+.scan-row-nums label,
+.scan-row-nums-5 label {
   font-size: 0.72rem;
   color: var(--text-muted);
   display: block;
@@ -943,11 +967,50 @@ body {
 }
 
 .scan-row-nums .input,
-.scan-row-nums .select {
+.scan-row-nums .select,
+.scan-row-nums-5 .input,
+.scan-row-nums-5 .select {
   min-height: 36px;
   padding: 6px 8px;
   font-size: 0.9rem;
   background: var(--surface);
+}
+
+.tax-breakdown {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tax-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+.tax-row.total-row {
+  border-top: 1px solid var(--border-strong);
+  padding-top: 7px;
+  margin-top: 2px;
+  color: var(--primary-dark);
+  font-weight: 700;
+  font-size: 0.96rem;
+}
+
+.item-tax-line {
+  font-size: 0.79rem;
+  color: var(--text-secondary);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-variant-numeric: tabular-nums;
 }
 
 .scan-total-bar {
