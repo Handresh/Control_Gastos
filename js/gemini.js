@@ -1,7 +1,7 @@
 import { parseLocalizedNumber } from './storage.js';
 
-const GEMINI_MODEL = 'gemini-2.5-flash';
-const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
 const RECEIPT_SCHEMA = {
   type: 'OBJECT',
@@ -118,6 +118,9 @@ function buildGeminiErrorMessage(status, payload) {
   if (status === 401 || status === 403) {
     return 'Acceso denegado: verifica que tu API Key de Gemini esté activa y sin restricciones inválidas.';
   }
+  if (status === 404) {
+    return 'Gemini no pudo usar el modelo de escaneo. Verifica el acceso de tu proyecto a Gemini 3.5 Flash-Lite.';
+  }
   if (status === 429) {
     return 'Se alcanzó el límite temporal de consultas gratuitas de Gemini. Espera un minuto e inténtalo de nuevo.';
   }
@@ -128,13 +131,6 @@ function buildGeminiErrorMessage(status, payload) {
 }
 
 export async function analyzeReceiptWithGemini(apiKey, base64Data, mimeType = 'image/jpeg') {
-  const cleanKey = (apiKey || '').trim();
-  if (!cleanKey) {
-    throw new Error('Primero debes configurar tu API Key de Gemini en la pestaña Ajustes.');
-  }
-
-  const endpoint = `${GEMINI_BASE_URL}/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(cleanKey)}`;
-
   const prompt = [
     'Analiza esta fotografía de una boleta, recibo o factura chilena de materiales de construcción o ferretería.',
     'Primero identifica si el documento es una BOLETA ("boleta") o una FACTURA ("factura"): en Chile las facturas dicen "FACTURA ELECTRÓNICA" y desglosan Neto + IVA 19% + Total al pie.',
@@ -158,48 +154,10 @@ export async function analyzeReceiptWithGemini(apiKey, base64Data, mimeType = 'i
     '4. Limpia códigos internos innecesarios del nombre del material manteniendo las medidas o especificaciones útiles (ej. "Cemento 25kg", "Tubo PVC 110mm").'
   ].join('\n');
 
-  let response;
-  try {
-    response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              { text: prompt },
-              {
-                inlineData: {
-                  mimeType,
-                  data: base64Data
-                }
-              }
-            ]
-          }
-        ],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: 'application/json',
-          responseSchema: RECEIPT_SCHEMA
-        }
-      })
-    });
-  } catch (networkErr) {
-    throw new Error('No hay conexión a internet o no se pudo contactar a Gemini API.');
-  }
-
-  let payload = null;
-  try {
-    payload = await response.json();
-  } catch (_) {
-    payload = null;
-  }
-
-  if (!response.ok) {
-    throw new Error(buildGeminiErrorMessage(response.status, payload));
-  }
-
-  const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text;
+  const rawText = await generateContent(apiKey, [
+    { text: prompt },
+    { inlineData: { mimeType, data: base64Data } }
+  ], RECEIPT_SCHEMA);
   if (!rawText) {
     throw new Error('Gemini no pudo extraer texto de la imagen. Intenta con una foto más nítida y con buena luz.');
   }
@@ -308,12 +266,6 @@ const TRANSFER_SCHEMA = {
 };
 
 export async function analyzeTransferReceiptWithGemini(apiKey, base64Data, mimeType = 'image/jpeg') {
-  const cleanKey = (apiKey || '').trim();
-  if (!cleanKey) {
-    throw new Error('Primero debes configurar tu API Key de Gemini en la pestaña Ajustes.');
-  }
-
-  const endpoint = `${GEMINI_BASE_URL}/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(cleanKey)}`;
 
   const prompt = [
     'Analiza esta imagen de un comprobante de transferencia bancaria o pago electrónico en Chile (CLP).',
@@ -325,48 +277,10 @@ export async function analyzeTransferReceiptWithGemini(apiKey, base64Data, mimeT
     '- Si aparece una fecha y hora, extrae solo la fecha en formato YYYY-MM-DD.'
   ].join('\n');
 
-  let response;
-  try {
-    response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              { text: prompt },
-              {
-                inlineData: {
-                  mimeType,
-                  data: base64Data
-                }
-              }
-            ]
-          }
-        ],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: 'application/json',
-          responseSchema: TRANSFER_SCHEMA
-        }
-      })
-    });
-  } catch (_) {
-    throw new Error('No hay conexión a internet o no se pudo contactar a Gemini API.');
-  }
-
-  let payload = null;
-  try {
-    payload = await response.json();
-  } catch (_) {
-    payload = null;
-  }
-
-  if (!response.ok) {
-    throw new Error(buildGeminiErrorMessage(response.status, payload));
-  }
-
-  const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text;
+  const rawText = await generateContent(apiKey, [
+    { text: prompt },
+    { inlineData: { mimeType, data: base64Data } }
+  ], TRANSFER_SCHEMA);
   if (!rawText) {
     throw new Error('Gemini no pudo leer el comprobante. Intenta con una imagen más nítida.');
   }
@@ -396,30 +310,48 @@ export async function analyzeTransferReceiptWithGemini(apiKey, base64Data, mimeT
   };
 }
 
-export async function testGeminiApiKey(apiKey) {
+async function generateContent(apiKey, parts, responseSchema) {
   const cleanKey = (apiKey || '').trim();
   if (!cleanKey) {
-    throw new Error('Ingresa una API Key primero.');
+    throw new Error('Primero debes configurar tu API Key de Gemini en la pestaña Ajustes.');
   }
 
-  const endpoint = `${GEMINI_BASE_URL}/${GEMINI_MODEL}?key=${encodeURIComponent(cleanKey)}`;
+  const request = { contents: [{ role: 'user', parts }] };
+  if (responseSchema) {
+    request.generationConfig = { responseMimeType: 'application/json', responseSchema };
+  }
+
   let response;
   try {
-    response = await fetch(endpoint, { method: 'GET' });
-  } catch (_) {
-    throw new Error('Sin conexión a internet para verificar la API Key.');
+    response = await fetch(GEMINI_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': cleanKey
+      },
+      body: JSON.stringify(request)
+    });
+  } catch {
+    throw new Error('No hay conexión a internet o no se pudo contactar a Gemini API.');
   }
-
-  let payload = null;
-  try {
-    payload = await response.json();
-  } catch (_) {
-    payload = null;
-  }
-
+  const payload = await response.json().catch(() => null);
   if (!response.ok) {
     throw new Error(buildGeminiErrorMessage(response.status, payload));
   }
 
+  return payload?.candidates?.[0]?.content?.parts
+    ?.filter((part) => !part.thought && typeof part.text === 'string')
+    .map((part) => part.text)
+    .join('');
+}
+
+export async function testGeminiApiKey(apiKey) {
+  if (!(apiKey || '').trim()) {
+    throw new Error('Ingresa una API Key primero.');
+  }
+  const text = await generateContent(apiKey, [{ text: 'Responde solo con la palabra OK.' }]);
+  if (!text?.trim()) {
+    throw new Error('Gemini respondió sin texto. Intenta probar la conexión nuevamente.');
+  }
   return true;
 }

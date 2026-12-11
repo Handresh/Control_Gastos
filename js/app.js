@@ -1401,7 +1401,7 @@ function bindEvents() {
     try {
       await testGeminiApiKey(key);
       updateSettings(state, { geminiApiKey: key });
-      el.apiKeyStatus.textContent = 'Conexión exitosa con Gemini 2.5 Flash. Ya puedes escanear boletas.';
+      el.apiKeyStatus.textContent = 'Conexión exitosa con Gemini. Ya puedes escanear boletas.';
       el.apiKeyStatus.className = 'alert alert-success';
     } catch (err) {
       el.apiKeyStatus.textContent = err.message;

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'control-materiales-v7';
+const CACHE_NAME = 'control-materiales-v8';
 const ASSETS = [
   './',
   './index.html',
