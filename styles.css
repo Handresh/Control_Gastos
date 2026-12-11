@@ -622,6 +622,13 @@ body {
 }
 
 /* Forms & Modals */
+.gasto-fields {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
 .form-grid {
   display: flex;
   flex-direction: column;

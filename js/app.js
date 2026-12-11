@@ -131,6 +131,14 @@ const el = {
   gastoTipoDocumento: document.getElementById('gastoTipoDocumento'),
   btnGastoBoleta: document.getElementById('btnGastoBoleta'),
   btnGastoFactura: document.getElementById('btnGastoFactura'),
+  gastoCategoria: document.getElementById('gastoCategoria'),
+  gastoCamposMaterial: document.getElementById('gastoCamposMaterial'),
+  gastoCamposCombustible: document.getElementById('gastoCamposCombustible'),
+  gastoNombreLabel: document.getElementById('gastoNombreLabel'),
+  gastoKilometros: document.getElementById('gastoKilometros'),
+  gastoValorKilometro: document.getElementById('gastoValorKilometro'),
+  gastoTotalCombustible: document.getElementById('gastoTotalCombustible'),
+  gastoComercioWrap: document.getElementById('gastoComercioWrap'),
   gastoNombre: document.getElementById('gastoNombre'),
   materialSuggestions: document.getElementById('materialSuggestions'),
   gastoCantidad: document.getElementById('gastoCantidad'),
@@ -287,8 +295,8 @@ function renderResumen() {
   el.summaryProgressFill.style.width = `${clampedPct.toFixed(1)}%`;
   el.summaryProgressFill.classList.toggle('over', summary.balance < 0 || summary.porcentajeUsado > 100);
 
-  el.summaryPercentText.textContent = `${Math.round(summary.porcentajeUsado)}% de abonos gastados`;
-  el.summaryCountsText.textContent = `${project.abonos.length} abonos · ${project.gastos.length} gastos`;
+  el.summaryPercentText.textContent = `${Math.round(summary.porcentajeUsado)}% de pagos gastados`;
+  el.summaryCountsText.textContent = `${project.abonos.length} pagos · ${project.gastos.length} gastos`;
 
   const movements = [
     ...project.abonos.map((a) => ({ kind: 'abono', date: a.fecha, createdAt: a.createdAt, data: a })),
@@ -302,7 +310,7 @@ function renderResumen() {
     el.recentMovementsList.innerHTML = `
       <div class="empty-state">
         Aún no hay movimientos en <strong>${escapeHtml(project.name)}</strong>.<br>
-        Registra tu primer abono o escanea una boleta de materiales.
+        Registra tu primer pago o escanea una boleta de materiales.
       </div>
     `;
     return;
@@ -320,7 +328,7 @@ function renderResumen() {
       return `
         <article class="item-card ${hasComprobante ? 'has-receipt' : ''}" ${hasComprobante ? `data-view-receipt="${escapeHtml(a.comprobanteId)}" data-abono-id="${escapeHtml(a.id)}" title="Toca para ver el comprobante"` : ''}>
           <div class="item-top">
-            <div class="item-title">${escapeHtml(a.descripcion || 'Abono')}</div>
+            <div class="item-title">${escapeHtml(a.descripcion || 'Pago')}</div>
             <div class="item-amount abono">+${formatMoney(a.monto, s)}</div>
           </div>
           <div class="item-meta">
@@ -331,6 +339,7 @@ function renderResumen() {
       `;
     }
     const g = m.data;
+    const isFuel = g.categoria === 'combustible';
     const hasReceipt = Boolean(g.boletaId);
     const isFactura = g.tipoDocumento === 'factura';
     const docBadgeClass = isFactura ? 'badge-factura' : (hasReceipt ? 'badge-ai' : 'badge-manual');
@@ -344,8 +353,8 @@ function renderResumen() {
           <div class="item-amount gasto">-${formatMoney(g.total, s)}</div>
         </div>
         <div class="item-meta">
-          <span class="badge ${docBadgeClass}">${docLabel}</span>
-          <span>${g.cantidad} ${escapeHtml(g.unidad)} × ${formatMoney(g.valorUnitario, s)}${isFactura ? ' (Neto)' : ''}</span>
+          <span class="badge ${docBadgeClass}">${isFuel ? 'Combustible' : docLabel}</span>
+          <span>${formatNumberEsCL(g.cantidad, 3)} ${escapeHtml(g.unidad)} × ${isFuel ? `${formatNumberEsCL(g.valorUnitario, 3)} ${s.currency}/km` : formatMoney(g.valorUnitario, s)}${isFactura ? ' (Neto)' : ''}</span>
           ${g.descuento > 0 ? `<span>· Desc: ${formatNumberEsCL(g.descuento, 2)}%</span>` : ''}
           <span class="meta-inline">${ICONS.calendar} ${formatDateDisplay(g.fecha)}</span>
           ${g.comercio ? `<span class="meta-inline">${ICONS.store} ${escapeHtml(g.comercio)}</span>` : ''}
@@ -384,7 +393,8 @@ function renderGastos() {
     .filter((g) => {
       if (monthFilter !== 'all' && !(g.fecha || '').startsWith(monthFilter)) return false;
       if (query) {
-        const text = `${g.nombre} ${g.comercio || ''} ${g.unidad}`.toLowerCase();
+        const category = g.categoria === 'combustible' ? 'combustible' : 'materiales';
+        const text = `${g.nombre} ${g.comercio || ''} ${g.unidad} ${category}`.toLowerCase();
         if (!text.includes(query)) return false;
       }
       return true;
@@ -401,13 +411,14 @@ function renderGastos() {
     el.gastosList.innerHTML = `
       <div class="empty-state">
         No hay gastos registrados${query || monthFilter !== 'all' ? ' con ese filtro' : ''}.<br>
-        Usa <strong>+ Manual</strong> o <strong>Boleta</strong> para agregar materiales.
+        Usa <strong>Manual</strong> para agregar materiales o combustible, o <strong>Boleta</strong> para escanear.
       </div>
     `;
     return;
   }
 
   el.gastosList.innerHTML = filtered.map((g) => {
+    const isFuel = g.categoria === 'combustible';
     const hasReceipt = Boolean(g.boletaId);
     const isFactura = g.tipoDocumento === 'factura';
     const docBadgeClass = isFactura ? 'badge-factura' : (hasReceipt ? 'badge-ai' : 'badge-manual');
@@ -421,14 +432,14 @@ function renderGastos() {
         <div class="item-amount gasto">${formatMoney(g.total, s)}</div>
       </div>
       <div class="item-meta">
-        <span><strong>${g.cantidad}</strong> ${escapeHtml(g.unidad)}</span>
-        <span>· P. Unit${isFactura ? ' Neto' : ''}: ${formatMoney(g.valorUnitario, s)}</span>
+        <span><strong>${formatNumberEsCL(g.cantidad, 3)}</strong> ${escapeHtml(g.unidad)}</span>
+        <span>· ${isFuel ? `Valor por km: ${formatNumberEsCL(g.valorUnitario, 3)} ${s.currency}` : `P. Unit${isFactura ? ' Neto' : ''}: ${formatMoney(g.valorUnitario, s)}`}</span>
         ${g.descuento > 0 ? `<span>· Desc: ${formatNumberEsCL(g.descuento, 2)}%</span>` : ''}
         <span class="meta-inline">· ${ICONS.calendar} ${formatDateDisplay(g.fecha)}</span>
       </div>
       ${isFactura ? `<div class="item-tax-line">Neto: ${formatMoney(g.neto, s)} · IVA (19%): ${formatMoney(g.iva, s)} · Total: ${formatMoney(g.total, s)}</div>` : ''}
       <div class="item-meta">
-        <span class="badge ${docBadgeClass}">${docLabel}</span>
+        <span class="badge ${docBadgeClass}">${isFuel ? 'Combustible' : docLabel}</span>
         ${g.comercio ? `<span class="meta-inline">${ICONS.store} ${escapeHtml(g.comercio)}</span>` : ''}
       </div>
       <div class="item-actions">
@@ -452,7 +463,7 @@ function renderAbonos() {
     el.abonosList.innerHTML = `
       <div class="empty-state">
         Aún no has registrado abonos en este proyecto.<br>
-        Presiona <strong>+ Nuevo Abono</strong> para ingresar dinero disponible.
+        Presiona <strong>+ Nuevo pago</strong> para ingresar dinero disponible.
       </div>
     `;
     return;
@@ -467,7 +478,7 @@ function renderAbonos() {
     return `
     <article class="item-card ${hasComprobante ? 'has-receipt' : ''}" ${hasComprobante ? `data-view-receipt="${escapeHtml(a.comprobanteId)}" data-abono-id="${escapeHtml(a.id)}" title="Toca para ver el comprobante"` : ''}>
       <div class="item-top">
-        <div class="item-title">${escapeHtml(a.descripcion || 'Abono')}</div>
+        <div class="item-title">${escapeHtml(a.descripcion || 'Pago')}</div>
         <div class="item-amount abono">+${formatMoney(a.monto, s)}</div>
       </div>
       <div class="item-meta">
@@ -587,7 +598,7 @@ async function handleTransferFileSelected(file) {
 async function openAbonoModal(abono = null) {
   const dec = state.settings.decimals ?? 0;
   resetAbonoTransferUI();
-  el.modalAbonoTitle.textContent = abono ? 'Editar Abono' : 'Nuevo Abono';
+  el.modalAbonoTitle.textContent = abono ? 'Editar pago' : 'Nuevo pago';
   el.abonoId.value = abono ? abono.id : '';
   el.abonoComprobanteId.value = abono ? (abono.comprobanteId || '') : '';
   el.abonoMonto.value = abono ? formatNumberEsCL(abono.monto, dec, dec) : '';
@@ -671,6 +682,37 @@ function updateGastoFacturaBreakdown() {
   el.gastoFacturaTotal.textContent = formatMoney(total, s);
 }
 
+function setGastoCategoria() {
+  const isFuel = el.gastoCategoria.value === 'combustible';
+  el.gastoCamposMaterial.disabled = isFuel;
+  el.gastoCamposMaterial.classList.toggle('hidden', isFuel);
+  el.gastoCamposCombustible.disabled = !isFuel;
+  el.gastoCamposCombustible.classList.toggle('hidden', !isFuel);
+  el.gastoComercioWrap.classList.toggle('hidden', isFuel);
+  el.gastoComercio.disabled = isFuel;
+  el.gastoNombreLabel.textContent = isFuel ? 'Nombre *' : 'Nombre del material *';
+  el.gastoNombre.placeholder = isFuel ? 'Ej: Visita a obra' : 'Ej: Cemento Portland 25 kg';
+  if (isFuel) {
+    el.gastoNombre.removeAttribute('list');
+    updateCombustibleTotal();
+  } else {
+    el.gastoNombre.setAttribute('list', 'materialSuggestions');
+  }
+}
+
+function readCombustible() {
+  const cantidad = parseLocalizedNumber(el.gastoKilometros.value);
+  const valorUnitario = parseLocalizedNumber(el.gastoValorKilometro.value);
+  const total = roundNumber(cantidad * valorUnitario, state.settings.decimals ?? 0);
+  if (cantidad <= 0 || valorUnitario <= 0 || !Number.isFinite(total)) return null;
+  return { cantidad, valorUnitario, total };
+}
+
+function updateCombustibleTotal() {
+  const combustible = readCombustible();
+  el.gastoTotalCombustible.textContent = combustible ? formatMoney(combustible.total, state.settings) : '—';
+}
+
 function openGastoModal(gasto = null) {
   const project = getActiveProject(state);
   const suggestions = getMaterialSuggestions(project);
@@ -678,10 +720,15 @@ function openGastoModal(gasto = null) {
   const isFactura = gasto?.tipoDocumento === 'factura';
   el.materialSuggestions.innerHTML = suggestions.map((name) => `<option value="${escapeHtml(name)}">`).join('');
 
-  el.modalGastoTitle.textContent = gasto ? 'Editar Gasto' : 'Nuevo Gasto de Material';
+  const isFuel = gasto?.categoria === 'combustible';
+  el.modalGastoTitle.textContent = gasto ? 'Editar gasto' : 'Nuevo gasto';
   el.gastoId.value = gasto ? gasto.id : '';
   el.gastoBoletaId.value = gasto ? (gasto.boletaId || '') : '';
   el.gastoNombre.value = gasto ? gasto.nombre : '';
+  el.gastoCategoria.value = isFuel ? 'combustible' : 'material';
+  el.gastoCategoria.disabled = Boolean(gasto);
+  el.gastoKilometros.value = isFuel ? formatNumberEsCL(gasto.cantidad, 20) : '';
+  el.gastoValorKilometro.value = isFuel ? formatNumberEsCL(gasto.valorUnitario, 20) : '';
   el.gastoCantidad.value = gasto ? formatNumberEsCL(gasto.cantidad, 3) : '1';
 
   const isCustom = populateUnitSelect(el.gastoUnidad, gasto ? gasto.unidad : 'un');
@@ -699,8 +746,9 @@ function openGastoModal(gasto = null) {
   el.gastoComercio.value = gasto ? (gasto.comercio || '') : '';
 
   setGastoDocType(isFactura ? 'factura' : 'boleta');
+  setGastoCategoria();
   openModal(el.modalGasto);
-  setTimeout(() => el.gastoNombre.focus(), 80);
+  setTimeout(() => (gasto ? el.gastoNombre : el.gastoCategoria).focus(), 80);
 }
 
 function syncGastoTotalFromUnit() {
@@ -1070,11 +1118,11 @@ function bindEvents() {
       return;
     }
     if (delBtn) {
-      if (confirm('¿Eliminar este abono?')) {
+      if (confirm('¿Eliminar este pago?')) {
         deleteAbono(state, delBtn.dataset.deleteAbono);
         scheduleOrphanReceiptsCleanup();
         renderAll();
-        showToast('Abono eliminado');
+        showToast('Pago eliminado');
       }
       return;
     }
@@ -1132,7 +1180,7 @@ function bindEvents() {
     }
 
     const fecha = el.abonoFecha.value || getTodayISO();
-    const descripcion = el.abonoDescripcion.value.trim() || (metodo === 'transferencia' ? 'Transferencia' : 'Abono efectivo');
+    const descripcion = el.abonoDescripcion.value.trim() || (metodo === 'transferencia' ? 'Transferencia' : 'Pago en efectivo');
     let comprobanteId = '';
 
     if (metodo === 'transferencia') {
@@ -1162,10 +1210,13 @@ function bindEvents() {
 
     closeModal(el.modalAbono);
     renderAll();
-    showToast('Abono guardado');
+    showToast('Pago guardado');
   });
 
   // Cálculos dinámicos en modal Gasto
+  el.gastoCategoria.addEventListener('change', setGastoCategoria);
+  el.gastoKilometros.addEventListener('input', updateCombustibleTotal);
+  el.gastoValorKilometro.addEventListener('input', updateCombustibleTotal);
   el.btnGastoBoleta.addEventListener('click', () => setGastoDocType('boleta'));
   el.btnGastoFactura.addEventListener('click', () => setGastoDocType('factura'));
   el.gastoUnidad.addEventListener('change', toggleCustomUnitVisibility);
@@ -1179,7 +1230,25 @@ function bindEvents() {
     e.preventDefault();
     const nombre = el.gastoNombre.value.trim();
     if (!nombre) {
-      alert('Ingresa el nombre del material.');
+      alert('Ingresa el nombre del gasto.');
+      return;
+    }
+    if (el.gastoCategoria.value === 'combustible') {
+      const combustible = readCombustible();
+      if (!combustible) {
+        alert('Ingresa kilómetros y un valor por kilómetro mayores a cero.');
+        return;
+      }
+      upsertGasto(state, {
+        id: el.gastoId.value || generateId('ga'),
+        categoria: 'combustible',
+        nombre,
+        fecha: el.gastoFecha.value || getTodayISO(),
+        ...combustible
+      });
+      closeModal(el.modalGasto);
+      renderAll();
+      showToast('Gasto guardado');
       return;
     }
     const tipoDocumento = el.gastoTipoDocumento.value === 'factura' ? 'factura' : 'boleta';
@@ -1449,7 +1518,7 @@ function bindEvents() {
       const id = deleteBtn.dataset.deleteProject;
       const proj = state.projects.find((p) => p.id === id);
       if (!proj) return;
-      if (confirm(`¿Eliminar el proyecto "${proj.name}" y todos sus abonos y gastos?`)) {
+      if (confirm(`¿Eliminar el proyecto "${proj.name}" y todos sus pagos y gastos?`)) {
         try {
           state = deleteProject(state, id);
           scheduleOrphanReceiptsCleanup();

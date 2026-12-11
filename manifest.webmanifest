@@ -1,7 +1,7 @@
 {
-  "name": "Control de Materiales",
-  "short_name": "Materiales",
-  "description": "Control de abonos, gastos de materiales por detalle y escaneo automático de boletas.",
+  "name": "Control de Gastos",
+  "short_name": "Control de Gastos",
+  "description": "Control de pagos, gastos de materiales y combustible, con escaneo de boletas.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

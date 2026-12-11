@@ -4,11 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#f5f5f7">
-  <meta name="description" content="Control de abonos, gastos de materiales por detalle y escaneo de boletas con IA.">
+  <meta name="description" content="Control de pagos, gastos de materiales y combustible, con escaneo de boletas.">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Control de Gastos">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Control de Materiales</title>
+  <title>Control de Gastos</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
   <link rel="apple-touch-icon" href="./icons/icon.svg">
@@ -19,7 +20,7 @@
     <!-- Barra superior -->
     <header class="topbar">
       <div class="topbar-brand">
-        <span class="topbar-title">Control de Materiales</span>
+        <span class="topbar-title">Control de Gastos</span>
         <select id="projectSelect" class="project-select" aria-label="Seleccionar proyecto u obra"></select>
       </div>
       <button id="btnNewProjectTop" class="icon-btn" type="button" title="Nuevo proyecto" aria-label="Nuevo proyecto">
@@ -37,7 +38,7 @@
           <div id="summaryBalance" class="balance-value">$0</div>
           <div class="balance-metrics">
             <div class="metric-box">
-              <div class="metric-title">Total Abonos</div>
+              <div class="metric-title">Total Pagos</div>
               <div id="summaryAbonos" class="metric-amount">$0</div>
             </div>
             <div class="metric-box">
@@ -50,7 +51,7 @@
           </div>
           <div class="progress-caption">
             <span id="summaryPercentText">0% del presupuesto gastado</span>
-            <span id="summaryCountsText">0 abonos · 0 gastos</span>
+            <span id="summaryCountsText">0 pagos · 0 gastos</span>
           </div>
         </div>
 
@@ -62,7 +63,7 @@
                 <path d="M12 8v8M8.5 12.5 12 16l3.5-3.5"/>
               </svg>
             </span>
-            <span>Abono</span>
+            <span>Pago</span>
           </button>
           <button id="quickAddGasto" class="action-tile" type="button">
             <span class="action-icon">
@@ -91,9 +92,9 @@
       </section>
 
       <!-- TAB: GASTOS -->
-      <section id="tab-gastos" class="tab-panel" aria-label="Gastos de materiales">
+      <section id="tab-gastos" class="tab-panel" aria-label="Gastos">
         <div class="section-header">
-          <h2 class="section-title">Gastos de materiales</h2>
+          <h2 class="section-title">Gastos</h2>
           <div style="display:flex; gap:8px;">
             <button id="btnAddGastoTab" class="btn btn-secondary btn-sm" type="button">
               <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -110,7 +111,7 @@
         </div>
 
         <div class="filter-bar">
-          <input id="gastosSearchInput" class="input" type="search" placeholder="Buscar material o comercio..." aria-label="Buscar material o comercio">
+          <input id="gastosSearchInput" class="input" type="search" placeholder="Buscar gasto o comercio..." aria-label="Buscar gasto o comercio">
           <select id="gastosMonthFilter" class="select" aria-label="Filtrar por mes">
             <option value="all">Todos</option>
           </select>
@@ -121,12 +122,12 @@
       </section>
 
       <!-- TAB: ABONOS -->
-      <section id="tab-abonos" class="tab-panel" aria-label="Abonos recibidos">
+      <section id="tab-abonos" class="tab-panel" aria-label="Pagos recibidos">
         <div class="section-header">
-          <h2 class="section-title">Abonos / Ingresos</h2>
+          <h2 class="section-title">Pagos recibidos</h2>
           <button id="btnAddAbonoTab" class="btn btn-primary btn-sm" type="button">
             <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            Nuevo Abono
+            Nuevo Pago
           </button>
         </div>
         <div id="abonosList" class="list-stack"></div>
@@ -247,7 +248,7 @@
             <path d="M3 10h18M16 14h2"/>
           </svg>
         </span>
-        <span>Abonos</span>
+        <span>Pagos</span>
       </button>
       <button class="nav-btn" data-tab="ajustes" type="button">
         <span class="nav-icon">
@@ -266,7 +267,7 @@
   <div id="modalAbono" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalAbonoTitle">
     <div class="modal-sheet">
       <div class="modal-header">
-        <h3 id="modalAbonoTitle" class="modal-title">Nuevo Abono</h3>
+        <h3 id="modalAbonoTitle" class="modal-title">Nuevo Pago</h3>
         <button class="close-btn" data-close-modal="modalAbono" type="button" aria-label="Cerrar">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
@@ -277,8 +278,8 @@
         <input id="abonoComprobanteId" type="hidden">
 
         <div class="field">
-          <label>Forma de abono *</label>
-          <div id="abonoMethodControl" class="segmented-control" role="group" aria-label="Forma de abono">
+          <label>Forma de pago *</label>
+          <div id="abonoMethodControl" class="segmented-control" role="group" aria-label="Forma de pago">
             <button id="btnAbonoEfectivo" class="segmented-btn active" data-abono-method="efectivo" type="button">
               <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
                 <rect x="2" y="6" width="20" height="12" rx="2"/>
@@ -361,7 +362,7 @@
           <label for="abonoDescripcion">Descripción / Referencia</label>
           <input id="abonoDescripcion" class="input" type="text" placeholder="Ej: Transferencia cliente, Anticipo 1">
         </div>
-        <button class="btn btn-primary btn-block" type="submit">Guardar Abono</button>
+        <button class="btn btn-primary btn-block" type="submit">Guardar Pago</button>
       </form>
     </div>
   </div>
@@ -370,7 +371,7 @@
   <div id="modalGasto" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalGastoTitle">
     <div class="modal-sheet">
       <div class="modal-header">
-        <h3 id="modalGastoTitle" class="modal-title">Nuevo Gasto de Material</h3>
+        <h3 id="modalGastoTitle" class="modal-title">Nuevo gasto</h3>
         <button class="close-btn" data-close-modal="modalGasto" type="button" aria-label="Cerrar">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
@@ -381,68 +382,97 @@
         <input id="gastoTipoDocumento" type="hidden" value="boleta">
 
         <div class="field">
-          <label>Tipo de documento *</label>
-          <div id="gastoDocTypeControl" class="segmented-control" role="group" aria-label="Tipo de documento">
-            <button id="btnGastoBoleta" class="segmented-btn active" data-gasto-doctype="boleta" type="button">Boleta (IVA incl.)</button>
-            <button id="btnGastoFactura" class="segmented-btn" data-gasto-doctype="factura" type="button">Factura (Neto + IVA)</button>
-          </div>
+          <label for="gastoCategoria">Tipo de gasto</label>
+          <select id="gastoCategoria" class="select">
+            <option value="material">Materiales</option>
+            <option value="combustible">Combustible</option>
+          </select>
         </div>
 
         <div class="field">
-          <label for="gastoNombre">Nombre del material *</label>
+          <label id="gastoNombreLabel" for="gastoNombre">Nombre del material *</label>
           <input id="gastoNombre" class="input" type="text" list="materialSuggestions" required placeholder="Ej: Cemento Portland 25 kg">
           <datalist id="materialSuggestions"></datalist>
         </div>
+        <fieldset id="gastoCamposMaterial" class="form-grid gasto-fields" aria-label="Detalle de materiales">
+          <div class="field">
+            <label>Tipo de documento *</label>
+            <div id="gastoDocTypeControl" class="segmented-control" role="group" aria-label="Tipo de documento">
+              <button id="btnGastoBoleta" class="segmented-btn active" data-gasto-doctype="boleta" type="button">Boleta (IVA incl.)</button>
+              <button id="btnGastoFactura" class="segmented-btn" data-gasto-doctype="factura" type="button">Factura (Neto + IVA)</button>
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="field">
+              <label for="gastoCantidad">Cantidad *</label>
+              <input id="gastoCantidad" class="input tabular" type="text" inputmode="decimal" value="1" required placeholder="Ej: 1 o 1,5">
+            </div>
+            <div class="field">
+              <label for="gastoUnidad">Unidad de medida *</label>
+              <select id="gastoUnidad" class="select"></select>
+            </div>
+          </div>
+          <div id="gastoCustomUnitWrap" class="field hidden">
+            <label for="gastoCustomUnit">Especificar otra unidad *</label>
+            <input id="gastoCustomUnit" class="input" type="text" placeholder="Ej: tonelada, par, juego">
+          </div>
+          <div class="form-row-3">
+            <div class="field">
+              <label id="gastoUnitarioLabel" for="gastoUnitario">Valor unitario *</label>
+              <input id="gastoUnitario" class="input tabular" type="text" inputmode="decimal" required placeholder="Ej: 2.000">
+            </div>
+            <div class="field">
+              <label for="gastoDescuento">Descuento (%)</label>
+              <input id="gastoDescuento" class="input tabular" type="text" inputmode="decimal" value="0" placeholder="0">
+            </div>
+            <div class="field">
+              <label id="gastoTotalLabel" for="gastoTotal">Total *</label>
+              <input id="gastoTotal" class="input tabular" type="text" inputmode="decimal" required placeholder="Ej: 2.000">
+            </div>
+          </div>
+
+          <div id="gastoFacturaBreakdown" class="tax-breakdown hidden">
+            <div class="tax-row">
+              <span>Neto</span>
+              <span id="gastoFacturaNeto" class="tabular">$0</span>
+            </div>
+            <div class="tax-row">
+              <span>IVA (19%)</span>
+              <span id="gastoFacturaIva" class="tabular">$0</span>
+            </div>
+            <div class="tax-row total-row">
+              <span>Total Factura (Neto + IVA)</span>
+              <span id="gastoFacturaTotal" class="tabular">$0</span>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset id="gastoCamposCombustible" class="form-grid gasto-fields hidden" aria-label="Detalle de combustible" disabled>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="gastoKilometros">Kilómetros *</label>
+              <input id="gastoKilometros" class="input tabular" type="text" inputmode="decimal" required placeholder="Ej: 120,5">
+            </div>
+            <div class="field">
+              <label for="gastoValorKilometro">Valor por kilómetro *</label>
+              <input id="gastoValorKilometro" class="input tabular" type="text" inputmode="decimal" required placeholder="Ej: 150">
+            </div>
+          </div>
+          <div class="tax-breakdown">
+            <div class="tax-row total-row">
+              <label for="gastoTotalCombustible">Total combustible</label>
+              <output id="gastoTotalCombustible" class="tabular" for="gastoKilometros gastoValorKilometro"></output>
+            </div>
+          </div>
+        </fieldset>
+
         <div class="form-row-2">
           <div class="field">
-            <label for="gastoCantidad">Cantidad *</label>
-            <input id="gastoCantidad" class="input tabular" type="text" inputmode="decimal" value="1" required placeholder="Ej: 1 o 1,5">
-          </div>
-          <div class="field">
-            <label for="gastoUnidad">Unidad de medida *</label>
-            <select id="gastoUnidad" class="select"></select>
-          </div>
-        </div>
-        <div id="gastoCustomUnitWrap" class="field hidden">
-          <label for="gastoCustomUnit">Especificar otra unidad *</label>
-          <input id="gastoCustomUnit" class="input" type="text" placeholder="Ej: tonelada, par, juego">
-        </div>
-        <div class="form-row-3">
-          <div class="field">
-            <label id="gastoUnitarioLabel" for="gastoUnitario">Valor unitario *</label>
-            <input id="gastoUnitario" class="input tabular" type="text" inputmode="decimal" required placeholder="Ej: 2.000">
-          </div>
-          <div class="field">
-            <label for="gastoDescuento">Descuento (%)</label>
-            <input id="gastoDescuento" class="input tabular" type="text" inputmode="decimal" value="0" placeholder="0">
-          </div>
-          <div class="field">
-            <label id="gastoTotalLabel" for="gastoTotal">Total *</label>
-            <input id="gastoTotal" class="input tabular" type="text" inputmode="decimal" required placeholder="Ej: 2.000">
-          </div>
-        </div>
-
-        <div id="gastoFacturaBreakdown" class="tax-breakdown hidden">
-          <div class="tax-row">
-            <span>Neto</span>
-            <span id="gastoFacturaNeto" class="tabular">$0</span>
-          </div>
-          <div class="tax-row">
-            <span>IVA (19%)</span>
-            <span id="gastoFacturaIva" class="tabular">$0</span>
-          </div>
-          <div class="tax-row total-row">
-            <span>Total Factura (Neto + IVA)</span>
-            <span id="gastoFacturaTotal" class="tabular">$0</span>
-          </div>
-        </div>
-
-        <div class="form-row-2">
-          <div class="field">
-            <label for="gastoFecha">Fecha de compra *</label>
+            <label for="gastoFecha">Fecha *</label>
             <input id="gastoFecha" class="input" type="date" required>
           </div>
-          <div class="field">
+          <div id="gastoComercioWrap" class="field">
             <label for="gastoComercio">Comercio / Nota</label>
             <input id="gastoComercio" class="input" type="text" placeholder="Ej: Ferretería Central">
           </div>

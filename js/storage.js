@@ -117,10 +117,12 @@ function normalizeAbono(a) {
 }
 
 function normalizeGasto(g) {
-  const tipoDocumento = g.tipoDocumento === 'factura' ? 'factura' : 'boleta';
+  const categoria = g.categoria === 'combustible' ? 'combustible' : 'material';
+  const isFuel = categoria === 'combustible';
+  const tipoDocumento = !isFuel && g.tipoDocumento === 'factura' ? 'factura' : 'boleta';
   const cantidad = toFiniteNumber(g.cantidad, 1);
   const valorUnitario = toFiniteNumber(g.valorUnitario, 0);
-  const descuento = Math.min(100, Math.max(0, toFiniteNumber(g.descuento, 0)));
+  const descuento = isFuel ? 0 : Math.min(100, Math.max(0, toFiniteNumber(g.descuento, 0)));
   const neto = tipoDocumento === 'factura' ? Math.max(0, toFiniteNumber(g.neto, 0)) : 0;
   const iva = tipoDocumento === 'factura' ? Math.max(0, toFiniteNumber(g.iva, 0)) : 0;
   const fallbackTotal = tipoDocumento === 'factura' && neto > 0
@@ -131,9 +133,10 @@ function normalizeGasto(g) {
   return {
     id: String(g.id || generateId('ga')),
     fecha: String(g.fecha || getTodayISO()),
-    nombre: String(g.nombre || 'Material'),
+    categoria,
+    nombre: String(g.nombre || (isFuel ? 'Combustible' : 'Material')),
     cantidad: cantidad > 0 ? cantidad : 1,
-    unidad: String(g.unidad || 'un'),
+    unidad: isFuel ? 'km' : String(g.unidad || 'un'),
     valorUnitario,
     descuento,
     tipoDocumento,
@@ -481,7 +484,7 @@ export function deleteGasto(state, gastoId) {
 export function getMaterialSuggestions(project) {
   const names = new Set();
   for (const g of project.gastos) {
-    if (g.nombre) names.add(g.nombre.trim());
+    if (g.categoria !== 'combustible' && g.nombre) names.add(g.nombre.trim());
   }
   return Array.from(names).sort((a, b) => a.localeCompare(b, 'es'));
 }
@@ -504,25 +507,26 @@ export function exportProjectToCSV(project, settings) {
   const summary = getProjectSummary(project);
   const rows = [];
 
-  rows.push(['REPORTE DE CONTROL DE MATERIALES']);
+  rows.push(['REPORTE DE CONTROL DE GASTOS']);
   rows.push(['Proyecto', project.name]);
   rows.push(['Moneda', settings.currency]);
   rows.push(['Fecha de exportación', getTodayISO()]);
   rows.push([]);
   rows.push(['RESUMEN FINANCIERO']);
-  rows.push(['Total Abonos', summary.totalAbonos]);
+  rows.push(['Total Pagos', summary.totalAbonos]);
   rows.push(['Total Gastos', summary.totalGastos]);
   rows.push(['Balance Disponible', summary.balance]);
   rows.push([]);
 
   rows.push(['DETALLE DE GASTOS']);
-  rows.push(['Fecha', 'Tipo Doc', 'Material', 'Cantidad', 'Unidad', 'Valor Unitario', 'Descuento (%)', 'Neto', 'IVA (19%)', 'Total', 'Comercio / Nota', 'Origen']);
+  rows.push(['Fecha', 'Tipo Doc', 'Nombre', 'Cantidad', 'Unidad', 'Valor Unitario', 'Descuento (%)', 'Neto', 'IVA (19%)', 'Total', 'Comercio / Nota', 'Origen', 'Tipo de gasto']);
   const sortedGastos = [...project.gastos].sort((a, b) => b.fecha.localeCompare(a.fecha));
   for (const g of sortedGastos) {
+    const isFuel = g.categoria === 'combustible';
     const isFactura = g.tipoDocumento === 'factura';
     rows.push([
       g.fecha,
-      isFactura ? 'Factura' : 'Boleta',
+      isFuel ? '' : (isFactura ? 'Factura' : 'Boleta'),
       g.nombre,
       g.cantidad,
       g.unidad,
@@ -532,12 +536,13 @@ export function exportProjectToCSV(project, settings) {
       isFactura ? g.iva : '',
       g.total,
       g.comercio || '',
-      g.boletaId ? 'Documento IA' : 'Manual'
+      g.boletaId ? 'Documento IA' : 'Manual',
+      isFuel ? 'Combustible' : 'Materiales'
     ]);
   }
   rows.push([]);
 
-  rows.push(['DETALLE DE ABONOS']);
+  rows.push(['DETALLE DE PAGOS']);
   rows.push(['Fecha', 'Descripción', 'Método', 'Monto']);
   const sortedAbonos = [...project.abonos].sort((a, b) => b.fecha.localeCompare(a.fecha));
   for (const a of sortedAbonos) {
@@ -561,7 +566,7 @@ export function exportBackupJSON(state) {
 export function importBackupJSON(jsonText) {
   const parsed = JSON.parse(jsonText);
   if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.projects)) {
-    throw new Error('El archivo no corresponde a un respaldo válido de Control de Materiales.');
+    throw new Error('El archivo no corresponde a un respaldo válido de Control de Gastos.');
   }
   const normalized = normalizeState(parsed);
   saveState(normalized);
