@@ -430,6 +430,40 @@ body {
   gap: 8px;
 }
 
+.gastos-summary-card {
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gastos-summary-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gastos-summary-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.gastos-summary-value {
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  line-height: 1.15;
+  word-break: break-word;
+}
+
+.gastos-summary-meta {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
 .input,
 .select,
 .textarea {

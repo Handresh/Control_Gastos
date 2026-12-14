@@ -75,6 +75,9 @@ const el = {
   btnScanBoletaTab: document.getElementById('btnScanBoletaTab'),
   gastosSearchInput: document.getElementById('gastosSearchInput'),
   gastosMonthFilter: document.getElementById('gastosMonthFilter'),
+  gastosSummaryPeriod: document.getElementById('gastosSummaryPeriod'),
+  gastosSummaryTotal: document.getElementById('gastosSummaryTotal'),
+  gastosSummaryMeta: document.getElementById('gastosSummaryMeta'),
   gastosFilterSummary: document.getElementById('gastosFilterSummary'),
   gastosList: document.getElementById('gastosList'),
 
@@ -365,6 +368,20 @@ function renderResumen() {
   }).join('');
 }
 
+function formatMonthLabel(ym) {
+  if (!ym || ym === 'all') return 'Todos los meses';
+  const [year, month] = ym.split('-');
+  const monthNames = [
+    'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+    'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+  ];
+  const monthIndex = Number(month) - 1;
+  if (!Number.isInteger(monthIndex) || monthIndex < 0 || monthIndex > 11 || !year) {
+    return ym;
+  }
+  return `${monthNames[monthIndex]} ${year}`;
+}
+
 function populateMonthFilter(gastos) {
   const previous = el.gastosMonthFilter.value || 'all';
   const months = Array.from(new Set(gastos.map((g) => (g.fecha || '').slice(0, 7)).filter((m) => /^\d{4}-\d{2}$/.test(m))))
@@ -389,9 +406,19 @@ function renderGastos() {
   const query = (el.gastosSearchInput.value || '').trim().toLowerCase();
   const monthFilter = el.gastosMonthFilter.value || 'all';
 
-  const filtered = [...project.gastos]
+  const monthGastos = project.gastos.filter((g) => (
+    monthFilter === 'all' || (g.fecha || '').startsWith(monthFilter)
+  ));
+  const monthSum = monthGastos.reduce((acc, g) => acc + toFiniteNumber(g.total, 0), 0);
+
+  el.gastosSummaryPeriod.textContent = formatMonthLabel(monthFilter);
+  el.gastosSummaryTotal.textContent = formatMoney(monthSum, s);
+  el.gastosSummaryMeta.textContent = monthGastos.length === 1
+    ? '1 gasto registrado'
+    : `${monthGastos.length} gastos registrados`;
+
+  const filtered = [...monthGastos]
     .filter((g) => {
-      if (monthFilter !== 'all' && !(g.fecha || '').startsWith(monthFilter)) return false;
       if (query) {
         const category = g.categoria === 'combustible' ? 'combustible' : 'materiales';
         const text = `${g.nombre} ${g.comercio || ''} ${g.unidad} ${category}`.toLowerCase();
@@ -405,7 +432,13 @@ function renderGastos() {
     });
 
   const filteredSum = filtered.reduce((acc, g) => acc + toFiniteNumber(g.total, 0), 0);
-  el.gastosFilterSummary.textContent = `${filtered.length} gasto(s) · Suma filtrada: ${formatMoney(filteredSum, s)}`;
+  if (query) {
+    el.gastosFilterSummary.classList.remove('hidden');
+    el.gastosFilterSummary.textContent = `Coincidencias de búsqueda: ${filtered.length} de ${monthGastos.length} gasto(s) · ${formatMoney(filteredSum, s)}`;
+  } else {
+    el.gastosFilterSummary.classList.add('hidden');
+    el.gastosFilterSummary.textContent = '';
+  }
 
   if (filtered.length === 0) {
     el.gastosList.innerHTML = `

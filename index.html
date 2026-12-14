@@ -117,7 +117,16 @@
           </select>
         </div>
 
-        <div id="gastosFilterSummary" class="field-hint tabular"></div>
+        <div id="gastosTotalCard" class="card gastos-summary-card" aria-live="polite">
+          <div class="gastos-summary-top">
+            <span class="gastos-summary-label">Total de gastos</span>
+            <span id="gastosSummaryPeriod" class="badge badge-manual">Todos los meses</span>
+          </div>
+          <div id="gastosSummaryTotal" class="gastos-summary-value tabular">$0</div>
+          <div id="gastosSummaryMeta" class="gastos-summary-meta tabular">0 gastos registrados</div>
+        </div>
+
+        <div id="gastosFilterSummary" class="field-hint tabular hidden"></div>
         <div id="gastosList" class="list-stack"></div>
       </section>
 
